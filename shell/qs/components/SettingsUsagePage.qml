@@ -33,65 +33,68 @@ ColumnLayout {
         Settings.set("aiUsage.critLeftPct", clamped);
     }
 
-    readonly property bool hasOmp: AiUsage.ompBin.length > 0
-    readonly property bool hasAgy: AiUsage.agyBin.length > 0
-    readonly property string toolsLabel: {
-        if (hasOmp && hasAgy)
-            return "Reading usage from omp and agy";
-        if (hasOmp)
-            return "Reading usage from omp";
-        if (hasAgy)
-            return "Reading usage from agy";
-        return "Optional CLI tools not found";
-    }
-    readonly property string toolsNote: AiUsage.available
-        ? "Looks for omp (Claude & Codex) and agy (Gemini & Antigravity) in PATH or ~/.local/bin."
-        : "Install omp (for Claude & Codex) or agy (for Gemini & Antigravity) in PATH or ~/.local/bin."
-
     SettingsSection {
-        title: "Tools"
+        title: "Services"
 
         SettingsRow {
+            visible: AiUsage.providers.length === 0
             divider: false
-            label: root.toolsLabel
-            note: root.toolsNote
+            label: "No AI tools found"
+            note: "Install and sign in to Claude Code (claude), Codex (codex) or Antigravity (agy), then refresh."
         }
-    }
 
-    SettingsSection {
-        title: "Refresh intervals"
+        Repeater {
+            model: AiUsage.providers
 
-        SettingsRow {
-            label: "Claude & Codex"
-            note: "Refresh interval"
-            divider: false
-            SettingsStepper {
-                label: "Claude & Codex refresh interval"
-                enabled: Settings.ready && !SettingsSystem.confirming
-                value: Settings.ompRefreshMinutes
-                minimum: 1; maximum: Settings.maxRefreshMinutes; suffix: " min"
-                onChanged: next => Settings.set("aiUsage.ompRefreshMinutes", next)
+            SettingsRow {
+                id: provider
+                required property var modelData
+                required property int index
+                readonly property bool shown: !Settings.usageHidden.includes(modelData.id)
+                divider: index > 0
+                label: modelData.name
+                note: !shown ? "Hidden" : AiUsage.errors[modelData.id]
+                    ?? (AiUsage.services.find(s => s.id === modelData.id)?.fresh ? "Connected" : "Not read yet")
+
+                SettingsSwitch {
+                    label: "Show " + provider.modelData.name
+                    enabled: Settings.ready && !SettingsSystem.confirming
+                    checked: provider.shown
+                    onToggled: next => Settings.set("aiUsage.hidden", next
+                        ? Settings.usageHidden.filter(id => id !== provider.modelData.id)
+                        : [...Settings.usageHidden, provider.modelData.id])
+                }
             }
         }
 
         SettingsRow {
-            label: "Gemini & Antigravity"
-            note: "Refresh interval"
+            label: "Other services"
+            note: "Add a small script to ~/.config/uling-dots/usage.d. The README has the format and an example."
+        }
+    }
+
+    SettingsSection {
+        title: "Refresh"
+
+        SettingsRow {
+            label: "Refresh every"
+            note: "Only while usage is on screen"
+            divider: false
             SettingsStepper {
-                label: "Gemini & Antigravity refresh interval"
+                label: "Refresh interval"
                 enabled: Settings.ready && !SettingsSystem.confirming
-                value: Settings.agyRefreshMinutes
+                value: Settings.usageRefreshMinutes
                 minimum: 1; maximum: Settings.maxRefreshMinutes; suffix: " min"
-                onChanged: next => Settings.set("aiUsage.agyRefreshMinutes", next)
+                onChanged: next => Settings.set("aiUsage.refreshMinutes", next)
             }
         }
 
         SettingsRow {
-            label: "Provider data"
-            note: AiUsage.busy ? "Fetching usage data…" : "Fetch the latest limits from both sources"
+            label: "Usage data"
+            note: AiUsage.busy ? "Fetching usage data…" : "Look for new services and fetch the latest limits"
             SettingsAction {
                 text: "Refresh now"
-                enabled: Settings.ready && AiUsage.available && !AiUsage.busy && !SettingsSystem.confirming
+                enabled: Settings.ready && !AiUsage.busy && !SettingsSystem.confirming
                 onClicked: AiUsage.refreshNow()
             }
         }

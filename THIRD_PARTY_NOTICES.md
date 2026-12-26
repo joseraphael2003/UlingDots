@@ -37,6 +37,11 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+## Quickshell (LGPL 3.0)
+
+- `system/quickshell/no-update-groups.patch`: a change to Quickshell, https://git.outfoxxed.me/quickshell/quickshell, under Quickshell's licence (`system/quickshell/LICENSE` and `LICENSE-GPL`).
+- `system/quickshell/PKGBUILD`: based on Arch Linux's package, https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell (0BSD).
+
 ## Fonts (SIL Open Font License 1.1)
 
 Each font's folder in `shell/assets/fonts/` has its full licence text.

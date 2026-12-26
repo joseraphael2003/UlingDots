@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 import Quickshell
 import qs.services
 import qs.modules
@@ -23,49 +22,10 @@ Rectangle {
     readonly property real valueWidth: tok.usageValueWidth ?? 34
     readonly property real tagWidth: tok.usageTagWidth ?? 16
 
-    function _minMetric(a, b) {
-        if (!a || a.leftPct < 0)
-            return b;
-        if (!b || b.leftPct < 0)
-            return a;
-        return a.leftPct <= b.leftPct ? a : b;
-    }
-
-    readonly property var serviceRows: {
-        const m = AiUsage.metrics;
-        const ag5h = _minMetric(m[4], m[6]);
-        const ag7d = _minMetric(m[5], m[7]);
-        return [
-            {
-                id: "claude",
-                name: "Claude",
-                icon: Qt.resolvedUrl("../assets/brand/claude.svg"),
-                color: Theme.color?.aiUsage?.claude ?? "#D97757",
-                m5: m[0],
-                m7: m[1]
-            },
-            {
-                id: "codex",
-                name: "Codex",
-                icon: Qt.resolvedUrl("../assets/brand/openai.svg"),
-                color: Theme.color?.aiUsage?.codex ?? "#F5F5F7",
-                m5: m[2],
-                m7: m[3]
-            },
-            {
-                id: "antigravity",
-                name: "Antigravity",
-                icon: Qt.resolvedUrl("../assets/brand/antigravity.svg"),
-                color: Theme.color?.aiUsage?.antigravity ?? "#2EC4B6",
-                m5: ag5h,
-                m7: ag7d
-            }
-        ];
-    }
-
-    readonly property bool anyFresh: AiUsage.ompFresh || AiUsage.agyFresh
-    readonly property bool anyFetched: AiUsage.ompFetchedAtMs > 0 || AiUsage.agyFetchedAtMs > 0
-    readonly property bool isStale: anyFetched && !anyFresh
+    // Three rows fit; the popup lists every service.
+    readonly property var serviceRows: AiUsage.services.slice(0, 3)
+    readonly property bool anyFresh: AiUsage.services.some(s => s.fresh)
+    readonly property bool isStale: !anyFresh && AiUsage.services.some(s => s.fetched)
     readonly property string stateLabel: {
         if (isStale)
             return "STALE";
@@ -73,11 +33,11 @@ Rectangle {
             return "LOADING";
         if (!anyFresh)
             return "UNAVAILABLE";
-        return "5H · 7D LEFT";
+        return "% LEFT";
     }
 
     function _valColor(metric) {
-        if (!metric || metric.status === "unavailable")
+        if (!metric)
             return Theme.color.textMuted;
         if (metric.status === "crit")
             return Theme.color.error;
@@ -87,8 +47,10 @@ Rectangle {
     }
 
     function _valText(metric) {
-        if (!metric || metric.status === "unavailable" || metric.leftPct < 0)
+        if (!metric)
             return "–";
+        if (metric.value)
+            return metric.value;
         const warn = metric.status === "warn" || metric.status === "crit";
         return (warn ? "!" : "") + metric.leftPct + "%";
     }
@@ -207,41 +169,24 @@ Rectangle {
                 RowLayout {
                     id: row
                     required property var modelData
-                    readonly property var m5: modelData.m5
-                    readonly property var m7: modelData.m7
+                    readonly property var first: AiUsage.lowest(modelData, 0)
+                    readonly property var second: AiUsage.lowest(modelData, 1)
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: root.tightGap
 
-                    // Brand SVG icon
-                    Item {
-                        Layout.preferredWidth: root.iconSize
-                        Layout.preferredHeight: root.iconSize
+                    BrandIcon {
                         Layout.alignment: Qt.AlignVCenter
-
-                        Image {
-                            id: brandImg
-                            readonly property real dpr: Screen.devicePixelRatio || 1
-                            anchors.fill: parent
-                            source: row.modelData.icon
-                            sourceSize: Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr))
-                            visible: false
-                        }
-
-                        MultiEffect {
-                            anchors.fill: brandImg
-                            source: brandImg
-                            brightness: 1
-                            colorization: 1
-                            colorizationColor: row.modelData.color
-                        }
+                        size: root.iconSize
+                        source: row.modelData.icon
+                        color: row.modelData.color
                     }
 
-                    // 5H
+                    // Shortest window
                     Text {
-                        Layout.preferredWidth: root.tagWidth
-                        text: "5H"
+                        Layout.preferredWidth: Math.max(root.tagWidth, implicitWidth)
+                        text: row.first?.label ?? ""
                         textFormat: Text.PlainText
                         color: Theme.color.textMuted
                         font.family: Theme.font.mono
@@ -259,27 +204,27 @@ Rectangle {
                         dotSize: Theme.dots.specs?.bar?.size ?? 2
                         round: false
                         accentColor: row.modelData.color
-                        revision: (row.m5 && row.m5.leftPct >= 0) ? Math.round(row.m5.leftPct * cols / 100) : 0
+                        revision: Math.max(0, Math.round((row.first?.leftPct ?? -1) * cols / 100))
                         lit: (x, y) => x < revision ? 1 : 0
                     }
 
                     Text {
-                        Layout.preferredWidth: root.valueWidth
+                        Layout.preferredWidth: Math.max(root.valueWidth, implicitWidth)
                         horizontalAlignment: Text.AlignRight
-                        text: root._valText(row.m5)
+                        text: root._valText(row.first)
                         textFormat: Text.PlainText
-                        color: root._valColor(row.m5)
+                        color: root._valColor(row.first)
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                         font.features: ({ "tnum": 1 })
                         renderType: Text.NativeRendering
                     }
 
-                    // 7D
+                    // Next window
                     Text {
                         Layout.leftMargin: root.tightGap
-                        Layout.preferredWidth: root.tagWidth
-                        text: "7D"
+                        Layout.preferredWidth: Math.max(root.tagWidth, implicitWidth)
+                        text: row.second?.label ?? ""
                         textFormat: Text.PlainText
                         color: Theme.color.textMuted
                         font.family: Theme.font.mono
@@ -297,16 +242,16 @@ Rectangle {
                         dotSize: Theme.dots.specs?.bar?.size ?? 2
                         round: false
                         accentColor: row.modelData.color
-                        revision: (row.m7 && row.m7.leftPct >= 0) ? Math.round(row.m7.leftPct * cols / 100) : 0
+                        revision: Math.max(0, Math.round((row.second?.leftPct ?? -1) * cols / 100))
                         lit: (x, y) => x < revision ? 1 : 0
                     }
 
                     Text {
-                        Layout.preferredWidth: root.valueWidth
+                        Layout.preferredWidth: Math.max(root.valueWidth, implicitWidth)
                         horizontalAlignment: Text.AlignRight
-                        text: root._valText(row.m7)
+                        text: root._valText(row.second)
                         textFormat: Text.PlainText
-                        color: root._valColor(row.m7)
+                        color: root._valColor(row.second)
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                         font.features: ({ "tnum": 1 })

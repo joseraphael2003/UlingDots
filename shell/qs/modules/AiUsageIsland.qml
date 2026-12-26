@@ -106,17 +106,16 @@ PanelWindow {
                 spacing: root.tokens?.islandServiceGap ?? 3
 
                 Repeater {
-                    model: AiUsage.islandRows.length
+                    model: AiUsage.islandRows
 
                     DotGrid {
-                        required property int index
-                        readonly property var usage: AiUsage.islandRows[index]
+                        required property var modelData
                         cols: root.tokens?.islandCols ?? 24
                         pitch: root.barDots?.pitch ?? 4
                         dotSize: root.barDots?.size ?? 2
                         round: false
-                        accentColor: Theme.color?.aiUsage?.[usage.service] ?? Theme.color.accent
-                        revision: Math.max(0, Math.round(usage.leftPct * cols / 100))
+                        accentColor: modelData.color
+                        revision: Math.max(0, Math.round(modelData.leftPct * cols / 100))
                         lit: (x, y) => x < revision ? 1 : 0
                     }
                 }

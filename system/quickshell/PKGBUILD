@@ -1,0 +1,70 @@
+# Arch's quickshell package (maintainer: Caleb Maclennan) with a fix for a crash at shell start.
+# Qt can call a destroyed binding while it ends a property update group; the patch updates the
+# properties one by one instead (quickshell-mirror/quickshell#1398, omacom/omarchy#22285).
+# Built by system/quickshell/build.
+
+pkgname=quickshell
+pkgver=0.3.2
+pkgrel=1.4
+pkgdesc='Flexible toolkit for making desktop shells with QtQuick (UlingDots build)'
+arch=(x86_64 aarch64)
+url="https://git.outfoxxed.me/$pkgname/$pkgname"
+license=(LGPL-3.0-only)
+options=(!debug)
+depends=(cpptrace libcpptrace.so
+         glibc
+         hicolor-icon-theme
+         jemalloc libjemalloc.so
+         libdrm
+         libgcc libgcc_s.so
+         libglvnd libEGL.so libOpenGL.so
+         libpipewire libpipewire-0.3.so
+         libstdc++ libstdc++.so
+         libxcb
+         mesa
+         pam libpam.so
+         polkit
+         qt6-base
+         qt6-declarative
+         qt6-svg
+         qt6-wayland
+         wayland libwayland-client.so)
+makedepends=(cli11
+             cmake
+             git
+             ninja
+             qt6-shadertools
+             spirv-tools
+             vulkan-headers
+             wayland-protocols)
+# The commit of the signed tag v0.3.2; a commit id pins the exact source.
+source=("git+$url.git#commit=4f508be500dea6e5732cc3d50382a0048b17e7b1"
+        no-update-groups.patch)
+sha256sums=(SKIP
+            '7e90223c4612671308b3dcd695625df355464c6e24f9337c4b3d527010c5d29f')
+
+prepare() {
+	git -C "$pkgname" apply "$srcdir/no-update-groups.patch"
+}
+
+build() {
+	cd "$pkgname"
+	local cmake_options=(
+		-D CMAKE_BUILD_TYPE=RelWithDebInfo
+		-D DISTRIBUTOR='UlingDots'
+		-D DISTRIBUTOR_DEBUGINFO_AVAILABLE=No
+		-D CRASH_REPORTER=Off
+		-D CMAKE_INSTALL_PREFIX=/usr
+		-D INSTALL_QML_PREFIX=lib/qt6/qml
+	)
+	cmake -G Ninja -B build -W no-dev "${cmake_options[@]}"
+	cmake --build build
+}
+
+package() {
+	cd "$pkgname"
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE LICENSE-GPL
+	# system/quickshell/build looks for this file to see that the fix is installed.
+	install -Dm0644 -t "$pkgdir/usr/share/$pkgname/" "$srcdir/no-update-groups.patch"
+}

@@ -1,0 +1,122 @@
+--- a/src/wayland/hyprland/ipc/hyprland_toplevel.cpp
++++ b/src/wayland/hyprland/ipc/hyprland_toplevel.cpp
+@@ -63,18 +63,15 @@
+     const QString& workspaceName
+ ) {
+ 	auto* workspace = this->ipc->findWorkspaceByName(workspaceName, false);
+-	Qt::beginPropertyUpdateGroup();
+ 	this->setAddress(address);
+ 	this->bTitle = title;
+ 	this->setWorkspace(workspace);
+-	Qt::endPropertyUpdateGroup();
+ }
+ 
+ void HyprlandToplevel::updateFromObject(const QVariantMap& object) {
+ 	auto addressStr = object.value("address").value<QString>();
+ 	auto title = object.value("title").value<QString>();
+ 
+-	Qt::beginPropertyUpdateGroup();
+ 	bool ok = false;
+ 	auto address = addressStr.toULongLong(&ok, 16);
+ 	if (ok && address) this->setAddress(address);
+@@ -88,7 +85,6 @@
+ 	if (workspace) this->setWorkspace(workspace);
+ 
+ 	this->bLastIpcObject = object;
+-	Qt::endPropertyUpdateGroup();
+ }
+ 
+ void HyprlandToplevel::setWorkspace(HyprlandWorkspace* workspace) {
+--- a/src/wayland/hyprland/ipc/monitor.cpp
++++ b/src/wayland/hyprland/ipc/monitor.cpp
+@@ -18,7 +18,6 @@
+ }
+ 
+ void HyprlandMonitor::updateInitial(qint32 id, const QString& name, const QString& description) {
+-	Qt::beginPropertyUpdateGroup();
+ 	this->bId = id;
+ 	this->bName = name;
+ 	this->bDescription = description;
+@@ -27,7 +26,6 @@
+ 		return HyprlandIpc::instance()->bindableFocusedMonitor().value() == this;
+ 	});
+ 
+-	Qt::endPropertyUpdateGroup();
+ }
+ 
+ void HyprlandMonitor::updateFromObject(QVariantMap object) {
+@@ -38,7 +36,6 @@
+ 	auto activeWorkspaceName = activeWorkspaceObj.value("name").value<QString>();
+ 	auto focused = object.value("focused").value<bool>();
+ 
+-	Qt::beginPropertyUpdateGroup();
+ 	this->bId = object.value("id").value<qint32>();
+ 	this->bName = object.value("name").value<QString>();
+ 	this->bDescription = object.value("description").value<QString>();
+@@ -47,7 +44,6 @@
+ 	this->bWidth = object.value("width").value<qint32>();
+ 	this->bHeight = object.value("height").value<qint32>();
+ 	this->bScale = object.value("scale").value<qreal>();
+-	Qt::endPropertyUpdateGroup();
+ 
+ 	if (this->bActiveWorkspace == nullptr
+ 	    || this->bActiveWorkspace->bindableName().value() != activeWorkspaceName)
+@@ -74,7 +70,6 @@
+ 		QObject::disconnect(oldWorkspace, nullptr, this, nullptr);
+ 	}
+ 
+-	Qt::beginPropertyUpdateGroup();
+ 
+ 	if (workspace != nullptr) {
+ 		workspace->setMonitor(this);
+@@ -89,7 +84,6 @@
+ 
+ 	this->bActiveWorkspace = workspace;
+ 
+-	Qt::endPropertyUpdateGroup();
+ }
+ 
+ void HyprlandMonitor::onActiveWorkspaceDestroyed() { this->bActiveWorkspace = nullptr; }
+--- a/src/wayland/hyprland/ipc/workspace.cpp
++++ b/src/wayland/hyprland/ipc/workspace.cpp
+@@ -18,7 +18,6 @@
+ QBindable<HyprlandMonitor*> HyprlandWorkspace::bindableMonitor() { return &this->bMonitor; }
+ 
+ HyprlandWorkspace::HyprlandWorkspace(HyprlandIpc* ipc): QObject(ipc), ipc(ipc) {
+-	Qt::beginPropertyUpdateGroup();
+ 
+ 	this->bId.setBinding([this] {
+ 		auto idOk = false;
+@@ -41,14 +40,11 @@
+ 		}
+ 	});
+ 
+-	Qt::endPropertyUpdateGroup();
+ }
+ 
+ void HyprlandWorkspace::updateInitial(const QString& address, const QString& name) {
+-	Qt::beginPropertyUpdateGroup();
+ 	this->bAddress = address;
+ 	this->bName = name;
+-	Qt::endPropertyUpdateGroup();
+ }
+ 
+ void HyprlandWorkspace::updateFromObject(QVariantMap object) {
+--- a/src/services/notifications/notification.cpp
++++ b/src/services/notifications/notification.cpp
+@@ -110,7 +110,6 @@
+     QVariantMap hints,
+     qint32 expireTimeout
+ ) {
+-	Qt::beginPropertyUpdateGroup();
+ 
+ 	this->bExpireTimeout = expireTimeout;
+ 	this->bAppName = appName;
+@@ -221,7 +220,6 @@
+ 		                            << "sent an action set of an invalid length.";
+ 	}
+ 
+-	Qt::endPropertyUpdateGroup();
+ 
+ 	if (actionsChanged) emit this->actionsChanged();
+ 

@@ -20,8 +20,8 @@ Singleton {
     readonly property var launcherHidden: _data.launcher?.hidden ?? []
 
     readonly property var _usageTokens: Theme.component.aiUsage ?? ({})
-    readonly property int ompRefreshMinutes: _data.aiUsage?.ompRefreshMinutes ?? Math.max(1, _usageTokens.ompRefreshMinutes ?? 2)
-    readonly property int agyRefreshMinutes: _data.aiUsage?.agyRefreshMinutes ?? Math.max(1, _usageTokens.agyRefreshMinutes ?? 5)
+    readonly property int usageRefreshMinutes: _data.aiUsage?.refreshMinutes ?? _usageTokens.refreshMinutes ?? 5
+    readonly property var usageHidden: _data.aiUsage?.hidden ?? []
     readonly property int warnLeftPct: _data.aiUsage?.warnLeftPct ?? _usageTokens.warnLeftPct ?? 20
     readonly property int critLeftPct: _data.aiUsage?.critLeftPct ?? _usageTokens.critLeftPct ?? 5
     readonly property int maxRefreshMinutes: 60
@@ -80,7 +80,7 @@ Singleton {
     readonly property var _keyAliases: ({ "enter": "return", "kp_enter": "return", "esc": "escape", "page_up": "prior", "pgup": "prior",
         "page_down": "next", "pgdn": "next", "pgdown": "next" })
     readonly property var _weatherFields: ["city", "lat", "lon", "regionLabel"]
-    readonly property var _usageFields: ["ompRefreshMinutes", "agyRefreshMinutes", "warnLeftPct", "critLeftPct"]
+    readonly property var _usageFields: ["refreshMinutes", "hidden", "warnLeftPct", "critLeftPct"]
     property var _data: ({ version: 1 })
     property bool _ready: false
     property string _pending: ""
@@ -353,6 +353,8 @@ Singleton {
             if (key === "lat" || key === "lon")
                 return Number.isFinite(value) && Math.abs(value) <= (key === "lat" ? 90 : 180);
         } else if (parts[0] === "aiUsage" && _usageFields.includes(key)) {
+            if (key === "hidden")
+                return Array.isArray(value) && value.every(id => typeof id === "string");
             const minutes = key.endsWith("Minutes");
             return Number.isInteger(value) && value >= (minutes ? 1 : 0) && value <= (minutes ? maxRefreshMinutes : 100);
         }

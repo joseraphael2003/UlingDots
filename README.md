@@ -86,7 +86,7 @@ Settings covers most things. For the rest, use these files, which updates never 
 ## Optional features
 
 - **Calendar:** install `python-icalendar` and `python-recurring-ical-events`, then list your iCal addresses in `~/.config/uling-dots/calendars.json` and run `chmod 600` on it. Google Calendar needs your own OAuth client; `scripts/calendar-events.py` explains it at the top.
-- **AI usage:** how much of your AI plans is left. Claude and Codex are read through `omp` (the oh-my-pi coding agent), Gemini through `agy` (the Antigravity command line). It appears when one of them is installed and signed in.
+- **AI usage:** how much of your AI plans is left. Install and sign in to Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`), and it appears by itself; choose services in Settings → AI usage. For anything else, put a small script in `~/.config/uling-dots/usage.d/`. It prints a few lines of JSON; `scripts/ai-usage.py` explains the format, and `examples/usage.d/deepseek.py` is a working example that shows a balance.
 - **Brightness of external screens:** install `ddcutil`.
 - **Alarms that wake a sleeping PC:** `sudo bash ~/.local/share/uling-dots/system/uling-dots-wake/install.sh` lets your user set the hardware clock's wake time without a password.
 
@@ -121,7 +121,7 @@ Without our Hyprland config there is no snapping, no title bars, no Alt+Tab swit
 - Windows open floating. `Super+V` tiles the active one.
 - Apps keep their own theme. For dark ones: `gsettings set org.gnome.desktop.interface color-scheme prefer-dark` (GTK, Firefox), and for KDE apps install `plasma-workspace` and run `python3 ~/.local/share/uling-dots/scripts/gen-kde-colors.py`.
 - The title bars are a Hyprland plugin built on your PC, and must be rebuilt when Hyprland updates. The installer offers a pacman hook for that. If a new Hyprland is not supported yet, windows have no title bars until it is.
-- Quickshell 0.3.2 can crash if it starts while more than about 40 windows are open.
+- Quickshell 0.3.2 has a bug that can crash the shell when it starts. The installer offers to build it with a fix, which takes a few minutes. An update from the repositories can replace that build; if the shell then crashes at start, run `~/.local/share/uling-dots/system/quickshell/build`. To go back to the normal package: `sudo pacman -S quickshell`.
 - Weather comes from Open-Meteo. It receives the city names you look up and, once a location is set, its coordinates with every forecast. Until you do either, nothing is sent.
 
 This is my own desktop, shared as is. Issues and ideas are welcome, but I cannot promise support.

@@ -12,6 +12,10 @@ PanelWindow {
     id: root
 
     property bool shown: false
+    property bool morphReady: false
+    property int monthDir: 0
+    signal monthChanged()
+    signal dayChanged()
     property int viewYear: new Date().getFullYear()
     property int viewMonth: new Date().getMonth() // 0..11
 
@@ -62,6 +66,10 @@ PanelWindow {
     readonly property int shadowOffsetY: Theme.elevation.popupShadow?.y ?? 8
     readonly property int topShadowPad: Math.min(shadowBlur, Math.round(topOffset))
     readonly property int bottomShadowPad: shadowBlur + shadowOffsetY
+    // The window keeps one height; only the panel inside it eases. Taller content scrolls.
+    readonly property real panelMaxHeight: Math.max(1, (screen?.height ?? Infinity) - topOffset - bottomShadowPad)
+    readonly property real surfaceHeight: Math.min(panelMaxHeight,
+        (Theme.component.calendar?.surfaceHeight ?? 504) * Theme.textScale)
 
     function isoWeekNumber(dateObj) {
         const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
@@ -110,18 +118,23 @@ PanelWindow {
 
     function goToday() {
         const now = new Date();
-        viewYear = now.getFullYear();
-        viewMonth = now.getMonth();
-        selectedDate = new Date(viewYear, viewMonth, now.getDate());
+        _show(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
     }
 
     function stepMonth(delta) {
         const d = new Date(viewYear, viewMonth + delta, 1);
-        viewYear = d.getFullYear();
-        viewMonth = d.getMonth();
-        selectedDate = viewYear === todayYear && viewMonth === todayMonth
+        _show(d.getFullYear() === todayYear && d.getMonth() === todayMonth
             ? new Date(todayYear, todayMonth, todayDay)
-            : d;
+            : d);
+    }
+
+    function _show(date) {
+        monthDir = Math.sign((date.getFullYear() - viewYear) * 12 + date.getMonth() - viewMonth);
+        viewYear = date.getFullYear();
+        viewMonth = date.getMonth();
+        selectedDate = date;
+        if (monthDir !== 0)
+            monthChanged();
     }
 
     function open() {
@@ -132,7 +145,10 @@ PanelWindow {
         shown = true;
     }
 
+    onSelectedDateChanged: dayChanged()
+
     function close() {
+        morphReady = false;
         shown = false;
     }
 
@@ -163,7 +179,7 @@ PanelWindow {
     anchors.top: true
     margins.top: Math.round(topOffset) - topShadowPad
     implicitWidth: Math.ceil(panelWidth + shadowBlur * 2)
-    implicitHeight: Math.ceil(panel.height + topShadowPad + bottomShadowPad)
+    implicitHeight: Math.ceil(surfaceHeight + topShadowPad + bottomShadowPad)
 
     Region { id: emptyMask }
     Region { id: panelMask; item: panel }
@@ -212,18 +228,28 @@ PanelWindow {
             x: root.shadowBlur
             y: root.topShadowPad
             width: root.panelWidth
-            height: contentLoader.item ? Math.ceil(contentLoader.item.desiredHeight) : 1
+            height: contentLoader.item ? Math.min(root.surfaceHeight, Math.ceil(contentLoader.item.contentHeight)) : 1
             radius: Theme.radius.outer ?? 20
             color: Theme.color.surface
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true
 
+            Behavior on height {
+                enabled: root.morphReady
+                NumberAnimation {
+                    duration: Theme.motion.standard ?? 190
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.curve("enter")
+                }
+            }
+
             Loader {
                 id: contentLoader
                 anchors.fill: parent
                 active: root.shown
                 sourceComponent: calContent
+                onLoaded: Qt.callLater(() => { root.morphReady = root.shown; })
             }
         }
     }
@@ -231,21 +257,62 @@ PanelWindow {
     Component {
         id: calContent
 
-        Item {
+        Flickable {
             id: content
-            readonly property real desiredHeight: mainCol.implicitHeight + root.panelPad * 2
+            contentHeight: mainCol.implicitHeight + root.panelPad * 2
+            interactive: contentHeight > root.surfaceHeight
+            boundsBehavior: Flickable.StopAtBounds
             readonly property var selectedEvents: {
                 CalendarEvents._byDay;
                 const date = root.selectedDate;
                 return CalendarEvents.eventsOn(date.getFullYear(), date.getMonth(), date.getDate());
             }
 
+            Connections {
+                target: root
+                enabled: root.morphReady
+                function onMonthChanged() { monthAnim.restart(); }
+                function onDayChanged() { agendaAnim.restart(); }
+            }
+
+            ParallelAnimation {
+                id: monthAnim
+                NumberAnimation {
+                    target: monthShift
+                    property: "x"
+                    from: root.monthDir * (Theme.component.calendar?.monthShift ?? 14)
+                    to: 0
+                    duration: Theme.motion.quick ?? 140
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.curve("enter")
+                }
+                NumberAnimation {
+                    targets: [monthTitle, monthGrid]
+                    property: "opacity"
+                    from: Theme.component.calendar?.refreshOpacity ?? 0.35
+                    to: 1
+                    duration: Theme.motion.quick ?? 140
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.curve("enter")
+                }
+            }
+
+            NumberAnimation {
+                id: agendaAnim
+                target: agenda
+                property: "opacity"
+                from: Theme.component.calendar?.refreshOpacity ?? 0.35
+                to: 1
+                duration: Theme.motion.quick ?? 140
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.curve("enter")
+            }
+
             ColumnLayout {
                 id: mainCol
-                anchors {
-                    fill: parent
-                    margins: root.panelPad
-                }
+                x: root.panelPad
+                y: root.panelPad
+                width: root.panelWidth - root.panelPad * 2
                 spacing: root.panelGap
 
                 // Header: Month YYYY (click to return to today) + W## pill | < Today >
@@ -261,6 +328,7 @@ PanelWindow {
                         spacing: root.headerGap
 
                         Text {
+                            id: monthTitle
                             Layout.alignment: Qt.AlignVCenter
                             text: root.monthTitle
                             textFormat: Text.PlainText
@@ -375,8 +443,10 @@ PanelWindow {
 
                 // Month Grid (WK + MO..SU, Monday-first)
                 ColumnLayout {
+                    id: monthGrid
                     Layout.fillWidth: true
                     spacing: root.gridGap
+                    transform: Translate { id: monthShift }
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -621,6 +691,7 @@ PanelWindow {
                 HDivider {}
 
                 ColumnLayout {
+                    id: agenda
                     Layout.fillWidth: true
                     spacing: root.gridGap
 

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Build and install Quickshell 0.3.2 with the crash fix (see PKGBUILD). Asks for sudo.
+#   build            build and install
+#   build --needed   only tell: exit 0 when the installed Quickshell lacks the fix, else 1
+#   build --yes      no questions from pacman
+set -euo pipefail
+
+here=$(dirname "$(realpath "$0")")
+work="$HOME/.cache/uling-dots/quickshell"
+
+if [[ ${1-} == --needed ]]; then
+    version=$(pacman -Q quickshell 2>/dev/null) || exit 1
+    [[ $version == "quickshell 0.3.2-"* && ! -e /usr/share/quickshell/no-update-groups.patch ]]
+    exit
+fi
+confirm=()
+[[ ${1-} == --yes ]] && confirm=(--noconfirm)
+
+pacman -Q base-devel >/dev/null 2>&1 || sudo pacman -S --needed "${confirm[@]}" base-devel
+mkdir -p "$work"
+cp "$here/PKGBUILD" "$here/no-update-groups.patch" "$work/"
+cd "$work"
+# -s and -r: install what the build needs, and remove it afterwards.
+env -u PKGDEST -u SRCDEST -u BUILDDIR makepkg -s -r -i -f -C "${confirm[@]}"

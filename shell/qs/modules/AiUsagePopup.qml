@@ -30,6 +30,7 @@ PanelWindow {
     readonly property int shadowOffsetY: Theme.elevation?.popupShadow?.y ?? 8
     readonly property int topShadowPad: Math.min(shadowBlur, Math.round(topOffset))
     readonly property int bottomShadowPad: shadowBlur + shadowOffsetY
+    readonly property real panelMaxHeight: Math.max(1, (screen?.height ?? Infinity) - topOffset - bottomShadowPad)
     readonly property real targetX: {
         const anchorX = anchorIslands?.aiUsageLeftX ?? sideGap;
         const screenW = root.screen?.width ?? 2560;
@@ -126,7 +127,7 @@ PanelWindow {
             x: root.shadowBlur
             y: root.topShadowPad
             width: root.panelWidth
-            height: contentLoader.item ? Math.ceil(contentLoader.item.desiredHeight) : 1
+            height: contentLoader.item ? Math.min(root.panelMaxHeight, Math.ceil(contentLoader.item.contentHeight)) : 1
             radius: Theme.radius?.outer ?? 20
             color: Theme.color?.surface ?? Theme.c("rgba(13,13,15,0.90)")
             border.width: Theme.hairlineWidth ?? 1
@@ -143,8 +144,8 @@ PanelWindow {
     }
 
     TextMetrics {
-        id: unavailableLabel
-        text: "unavailable"
+        id: resetMetrics
+        text: "00d 00h 00m"
         font.family: Theme.font?.mono ?? "Space Mono"
         font.pixelSize: Theme.fontSizes?.mono?.caption ?? 10
     }
@@ -168,37 +169,17 @@ PanelWindow {
 
     component ServiceHeading: RowLayout {
         id: heading
-        required property string service
-        required property url brandIcon
-        required property color brandColor
-        property string plan: ""
+        required property var service
 
         Layout.fillWidth: true
         Layout.bottomMargin: root.tokens?.popupServiceHeadingGap ?? 8
         spacing: root.columnGap
 
-        Item {
-            implicitWidth: root.brandIconSize
-            implicitHeight: root.brandIconSize
+        BrandIcon {
             Layout.alignment: Qt.AlignVCenter
-
-            Image {
-                id: brandMask
-                readonly property real dpr: Screen.devicePixelRatio || 1
-                anchors.fill: parent
-                source: heading.brandIcon
-                sourceSize: Qt.size(Math.ceil(width * dpr), Math.ceil(height * dpr))
-                visible: false
-            }
-
-            MultiEffect {
-                anchors.fill: brandMask
-                source: brandMask
-                // Raise the black SVG to white before tinting; keep its alpha.
-                brightness: 1
-                colorization: 1
-                colorizationColor: heading.brandColor
-            }
+            size: root.brandIconSize
+            source: heading.service.icon
+            color: heading.service.color
         }
 
         Item {
@@ -213,7 +194,7 @@ PanelWindow {
                 id: serviceName
                 anchors.left: parent.left
                 anchors.baseline: parent.baseline
-                text: heading.service
+                text: heading.service.name
                 font.pixelSize: root.tokens?.popupServiceFontSize ?? Theme.fontSizes?.ui?.body ?? 13
             }
 
@@ -223,7 +204,7 @@ PanelWindow {
                 anchors.leftMargin: root.columnGap
                 anchors.right: parent.right
                 anchors.baseline: serviceName.baseline
-                text: heading.plan
+                text: heading.service.plan
                 visible: text !== ""
                 elide: Text.ElideRight
             }
@@ -241,81 +222,75 @@ PanelWindow {
         Layout.bottomMargin: root.sectionGap
     }
 
-    component MetricPair: ColumnLayout {
-        id: pair
-        required property int firstMetric
+    component MetricRow: RowLayout {
+        id: metricRow
+        required property var modelData
+        required property color accent
+        readonly property bool warn: modelData.status === "warn"
+        readonly property bool critical: modelData.status === "crit"
 
         Layout.fillWidth: true
-        spacing: root.tokens?.popupMetricGap ?? 4
+        spacing: root.columnGap
 
-        Repeater {
-            model: 2
+        MonoLabel {
+            Layout.preferredWidth: Math.max(root.tokens?.popupTagWidth ?? 18, implicitWidth)
+            text: metricRow.modelData.label
+        }
 
-            RowLayout {
-                id: metricRow
-                required property int index
-                readonly property var metric: AiUsage.metrics[pair.firstMetric + index]
-                readonly property bool unavailable: metric.status === "unavailable"
-                readonly property bool warn: metric.status === "warn"
-                readonly property bool critical: metric.status === "crit"
+        // A balance has no meter; its value sits on the right.
+        Item {
+            visible: metricRow.modelData.value !== ""
+            Layout.fillWidth: true
+        }
 
-                Layout.fillWidth: true
-                spacing: root.columnGap
+        DotGrid {
+            visible: metricRow.modelData.value === ""
+            Layout.fillWidth: true
+            // Use the space left by the labels, not the grid's content width.
+            Layout.preferredWidth: 0
+            implicitWidth: 0 // width comes from the layout; cols follow it
+            cols: Math.floor(width / pitch)
+            rows: root.tokens?.popupMeterRows ?? 3
+            pitch: Theme.dots?.specs?.bar?.pitch ?? 4
+            dotSize: Theme.dots?.specs?.bar?.size ?? 2
+            round: false
+            accentColor: metricRow.accent
+            revision: Math.max(0, Math.round(metricRow.modelData.leftPct * cols / 100))
+            lit: (x, y) => x < revision ? 1 : 0
+        }
 
-                MonoLabel {
-                    Layout.preferredWidth: root.tokens?.popupTagWidth ?? 18
-                    text: metricRow.index === 0 ? "5H" : "7D"
-                }
+        MonoLabel {
+            Layout.preferredWidth: Math.max(root.tokens?.popupValueWidth ?? 36, implicitWidth)
+            horizontalAlignment: Text.AlignRight
+            text: metricRow.modelData.value || `${metricRow.warn || metricRow.critical ? "!" : ""}${metricRow.modelData.leftPct}%`
+            color: metricRow.critical ? (Theme.color?.error ?? "#FF3B30")
+                : metricRow.warn ? (Theme.color?.warning ?? "#FFB000")
+                : (Theme.color?.text ?? "#F5F5F7")
+            font.pixelSize: Theme.fontSizes?.mono?.body ?? 12
+        }
 
-                DotGrid {
-                    Layout.fillWidth: true
-                    // Use the space left by the labels, not the grid's content width.
-                    Layout.preferredWidth: 0
-                    implicitWidth: 0 // width comes from the layout; cols follow it
-                    cols: Math.floor(width / pitch)
-                    rows: root.tokens?.popupMeterRows ?? 3
-                    pitch: Theme.dots?.specs?.bar?.pitch ?? 4
-                    dotSize: Theme.dots?.specs?.bar?.size ?? 2
-                    round: false
-                    accentColor: Theme.color?.aiUsage?.[metricRow.metric.service] ?? Theme.color.accent
-                    revision: metricRow.unavailable ? 0 : Math.round(metricRow.metric.leftPct * cols / 100)
-                    lit: (x, y) => x < revision ? 1 : 0
-                }
-
-                MonoLabel {
-                    Layout.preferredWidth: root.tokens?.popupValueWidth ?? 36
-                    horizontalAlignment: Text.AlignRight
-                    text: metricRow.unavailable ? "–" : `${metricRow.warn || metricRow.critical ? "!" : ""}${metricRow.metric.leftPct}%`
-                    color: metricRow.critical ? (Theme.color?.error ?? "#FF3B30")
-                        : metricRow.warn ? (Theme.color?.warning ?? "#FFB000")
-                        : (Theme.color?.text ?? "#F5F5F7")
-                    font.pixelSize: Theme.fontSizes?.mono?.body ?? 12
-                }
-
-                MonoLabel {
-                    Layout.preferredWidth: Math.ceil(unavailableLabel.advanceWidth)
-                    horizontalAlignment: Text.AlignRight
-                    text: metricRow.unavailable ? unavailableLabel.text : AiUsage.resetLabel(metricRow.metric.resetsAtMs)
-                }
-            }
+        MonoLabel {
+            visible: metricRow.modelData.value === "" || metricRow.modelData.resetsAtMs > 0
+            Layout.preferredWidth: Math.ceil(resetMetrics.advanceWidth)
+            horizontalAlignment: Text.AlignRight
+            text: AiUsage.resetLabel(metricRow.modelData.resetsAtMs)
         }
     }
 
     Component {
         id: usageContent
 
-        Item {
-            readonly property real desiredHeight: body.implicitHeight + root.padY * 2
+        Flickable {
+            contentHeight: body.implicitHeight + root.padY * 2
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
+            clip: true
 
             ColumnLayout {
                 id: body
-                anchors {
-                    fill: parent
-                    leftMargin: root.padX
-                    rightMargin: root.padX
-                    topMargin: root.padY
-                    bottomMargin: root.padY
-                }
+                x: root.padX
+                y: root.padY
+                width: root.panelWidth - root.padX * 2
                 spacing: 0
 
                 RowLayout {
@@ -337,44 +312,53 @@ PanelWindow {
                     }
                 }
 
-                ServiceDivider { Layout.topMargin: 0 }
+                Repeater {
+                    model: AiUsage.services
 
-                ServiceHeading {
-                    service: "Claude"
-                    brandIcon: Qt.resolvedUrl("../assets/brand/claude.svg")
-                    brandColor: Theme.color?.aiUsage?.claude ?? "#D97757"
-                    plan: AiUsage.metrics[0].subtitle.replace(/^Claude(?: |$)/, "")
+                    ColumnLayout {
+                        id: section
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        ServiceDivider { Layout.topMargin: section.index > 0 ? root.sectionGap : 0 }
+                        ServiceHeading { service: section.modelData }
+
+                        MonoLabel {
+                            visible: !section.modelData.fresh
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: section.modelData.error || (AiUsage.busy ? "Loading…" : "Unavailable")
+                        }
+
+                        Repeater {
+                            model: section.modelData.groups
+
+                            ColumnLayout {
+                                id: groupColumn
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                Layout.topMargin: index > 0 ? root.sectionGap : 0
+                                spacing: root.tokens?.popupMetricGap ?? 4
+
+                                ModelHeading {
+                                    visible: text !== ""
+                                    Layout.bottomMargin: 0
+                                    text: groupColumn.modelData.title.toUpperCase()
+                                }
+
+                                Repeater {
+                                    model: groupColumn.modelData.windows
+                                    MetricRow { accent: section.modelData.color }
+                                }
+                            }
+                        }
+                    }
                 }
-                MetricPair { firstMetric: 0 }
 
-                ServiceDivider {}
-
-                ServiceHeading {
-                    service: "Codex"
-                    brandIcon: Qt.resolvedUrl("../assets/brand/openai.svg")
-                    brandColor: Theme.color?.aiUsage?.codex ?? "#F5F5F7"
-                    plan: AiUsage.metrics[2].subtitle
-                }
-                MetricPair { firstMetric: 2 }
-
-                ServiceDivider {}
-
-                ServiceHeading {
-                    service: "Antigravity"
-                    brandIcon: Qt.resolvedUrl("../assets/brand/antigravity.svg")
-                    brandColor: Theme.color?.aiUsage?.antigravity ?? "#2EC4B6"
-                }
-                ModelHeading { text: AiUsage.metrics[4].subtitle.toUpperCase() }
-                MetricPair { firstMetric: 4 }
-
-                ModelHeading {
-                    Layout.topMargin: root.sectionGap
-                    text: AiUsage.metrics[6].subtitle.toUpperCase()
-                }
-                MetricPair {
-                    Layout.bottomMargin: Theme.space?.unit ?? 4
-                    firstMetric: 6
-                }
+                Item { implicitHeight: Theme.space?.unit ?? 4 }
             }
         }
     }

@@ -40,7 +40,7 @@ Usage: install.sh [--no-packages] [--yes]
        install.sh --uninstall [--yes]
 
   --no-packages  List missing packages, install none, never call sudo.
-  --yes          Answer yes to package and hook questions.
+  --yes          Answer yes to package, build and hook questions.
   --uninstall    Remove what the installer created and restore backups;
                  keep ~/.config/uling-dots.
 EOF
@@ -532,6 +532,7 @@ check_sources() {
         "$INSTALL/scripts/desktop-settings.py" \
         "$INSTALL/hypr/scripts/build-plugins" \
         "$INSTALL/hypr/dolphin/uling-dots-wallpaper.desktop" \
+        "$INSTALL/system/quickshell/build" \
         "$INSTALL/hypr/pacman/hyprbars.hook"; do
         [[ -f $f ]] || die "Missing $f; is this a complete UlingDots clone?"
     done
@@ -780,6 +781,23 @@ build_plugins() {
     fi
 }
 
+# Quickshell 0.3.2 can crash at start; system/quickshell/build installs it with a fix.
+build_quickshell() {
+    local -a opts=()
+    bash "$INSTALL/system/quickshell/build" --needed || return 0
+    if (( NO_PACKAGES )); then
+        say "Quickshell 0.3.2 can crash at start. For a build with a fix, run: $INSTALL/system/quickshell/build"
+        return 0
+    fi
+    if ! ask "Quickshell 0.3.2 can crash at start. Build it with a fix? (takes a few minutes, uses sudo)" y; then
+        say "Kept Quickshell as it is. To build it later, run: $INSTALL/system/quickshell/build"
+        return 0
+    fi
+    (( YES )) && opts+=(--yes)
+    bash "$INSTALL/system/quickshell/build" "${opts[@]}" \
+        || warn "The Quickshell build failed; the version you have stays. To try again, run: $INSTALL/system/quickshell/build"
+}
+
 install_hook() {
     local tmp prev_backup backup="" hash
     if (( NO_PACKAGES )); then
@@ -869,6 +887,7 @@ install_dots() {
         sync_link "$SERVICE_MENU" "$SERVICE_MENU_TARGET"
     fi
     build_plugins
+    build_quickshell
     install_hook
     final_message
 }
@@ -893,10 +912,10 @@ clean_plugin_artifacts() {
         done
     fi
     if [[ -d $CACHE_DIR && ! -L $CACHE_DIR ]]; then
-        for cache in "$CACHE_DIR/hyprbars" "$CACHE_DIR/x11-titlebar-drag"; do
+        for cache in "$CACHE_DIR/hyprbars" "$CACHE_DIR/x11-titlebar-drag" "$CACHE_DIR/quickshell"; do
             if [[ -e $cache || -L $cache ]]; then
                 rm -rf -- "$cache"
-                say "Removed plugin build cache: $cache"
+                say "Removed build cache: $cache"
             fi
         done
         rmdir -- "$CACHE_DIR" 2>/dev/null || true
