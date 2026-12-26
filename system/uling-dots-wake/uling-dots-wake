@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly MAX_FUTURE_SECONDS=691200
+readonly RTC_WAKEALARM=/sys/class/rtc/rtc0/wakealarm
+readonly STATE_DIR=/var/lib/uling-dots-wake
+readonly OWNED_STATE=$STATE_DIR/owned
+readonly LOG_TAG=uling-dots-wake
+
+die() {
+    printf 'uling-dots-wake: %s\n' "$1" >&2
+    if (( EUID == 0 )) && (( ! dry_run )); then
+        journal "error: $1"
+    fi
+    exit 1
+}
+
+journal() {
+    if ! logger -t "$LOG_TAG" -- "$1"; then
+        printf 'uling-dots-wake: warning: could not write to the system journal\n' >&2
+    fi
+}
+
+usage() {
+    printf 'Usage: uling-dots-wake [--dry-run] set <epoch> | clear\n' >&2
+    exit 2
+}
+
+normalize_decimal() {
+    local value=$1
+    [[ $value =~ ^[0-9]+$ ]] || return 1
+    value=${value#"${value%%[!0]*}"}
+    [[ -n $value ]] || value=0
+    (( ${#value} <= 18 )) || return 1
+    printf '%s' "$value"
+}
+
+is_local_rtc() {
+    if (( dry_run )) && [[ ${ULING_DOTS_WAKE_TEST_LOCAL_RTC+x} ]]; then
+        case $ULING_DOTS_WAKE_TEST_LOCAL_RTC in
+            yes) return 0 ;;
+            no) return 1 ;;
+            *) die 'invalid test RTC mode' ;;
+        esac
+    fi
+
+    local local_rtc=
+    if command -v timedatectl >/dev/null 2>&1; then
+        local_rtc=$(timedatectl show -p LocalRTC --value 2>/dev/null) || local_rtc=
+        [[ $local_rtc == yes ]] && return 0
+    fi
+
+    local adjtime_file=/etc/adjtime
+    if (( dry_run )) && [[ -n ${ULING_DOTS_WAKE_TEST_ADJTIME_FILE:-} ]]; then
+        adjtime_file=$ULING_DOTS_WAKE_TEST_ADJTIME_FILE
+    fi
+    [[ -r $adjtime_file ]] || return 1
+    awk 'NR == 3 && $0 == "LOCAL" { found = 1 } END { exit !found }' "$adjtime_file"
+}
+
+require_utc_rtc() {
+    if is_local_rtc; then
+        die 'RTC is configured in local time; configure it to UTC before using wake alarms'
+    fi
+}
+
+dry_run=0
+if [[ ${1:-} == --dry-run ]]; then
+    dry_run=1
+    shift
+fi
+
+rtc_wakealarm=$RTC_WAKEALARM
+owned_state=$OWNED_STATE
+simulated=0
+if (( dry_run )) && { [[ -n ${ULING_DOTS_WAKE_TEST_WAKEALARM:-} ]] || [[ -n ${ULING_DOTS_WAKE_TEST_OWNED:-} ]]; }; then
+    [[ -n ${ULING_DOTS_WAKE_TEST_WAKEALARM:-} && -n ${ULING_DOTS_WAKE_TEST_OWNED:-} ]] \
+        || die 'both test wakealarm and ownership paths are required'
+    rtc_wakealarm=$ULING_DOTS_WAKE_TEST_WAKEALARM
+    owned_state=$ULING_DOTS_WAKE_TEST_OWNED
+    simulated=1
+fi
+
+[[ $# -gt 0 ]] || usage
+action=$1
+shift
+
+load_owned() {
+    owned_epoch=
+    if [[ -e $owned_state || -L $owned_state ]]; then
+        [[ -f $owned_state && -r $owned_state ]] || die 'owned wakealarm state is not a readable regular file'
+        local raw_owned
+        raw_owned=$(<"$owned_state")
+        owned_epoch=$(normalize_decimal "$raw_owned") || die 'owned wakealarm state is invalid'
+    fi
+}
+
+read_current() {
+    [[ -e $rtc_wakealarm ]] || die "RTC wakealarm is unavailable: $rtc_wakealarm"
+    local raw_current
+    raw_current=$(<"$rtc_wakealarm")
+    if [[ -z $raw_current ]]; then
+        current_epoch=0
+    else
+        current_epoch=$(normalize_decimal "$raw_current") || die 'RTC wakealarm value is invalid'
+    fi
+}
+
+ensure_state_dir() {
+    if (( simulated )); then
+        mkdir -p -- "$(dirname -- "$owned_state")" || die 'could not create test ownership directory'
+    else
+        install -d -o root -g root -m 0755 -- "$STATE_DIR" || die "could not create $STATE_DIR"
+    fi
+}
+
+save_owned() {
+    local epoch=$1
+    local dir temp
+    dir=$(dirname -- "$owned_state")
+    if (( simulated )); then
+        mkdir -p -- "$dir" || die 'could not create test ownership directory'
+    else
+        ensure_state_dir
+    fi
+    temp=$(mktemp "$dir/.uling-dots-wake-owned.XXXXXX") || die 'could not create ownership state file'
+    if ! printf '%s\n' "$epoch" >"$temp"; then
+        rm -f -- "$temp"
+        die 'could not write ownership state'
+    fi
+    if ! mv -f -- "$temp" "$owned_state"; then
+        rm -f -- "$temp"
+        die 'could not save ownership state'
+    fi
+}
+
+forget_owned() {
+    if ! rm -f -- "$owned_state"; then
+        die 'could not remove ownership state'
+    fi
+}
+
+require_utc_rtc
+
+case $action in
+    set)
+        [[ $# -eq 1 ]] || usage
+        raw_epoch=$1
+        epoch=$(normalize_decimal "$raw_epoch") || die 'epoch must be a decimal integer'
+        now=$(date +%s)
+        [[ $now =~ ^[0-9]+$ ]] || die 'could not read the current time'
+        (( epoch > now )) || die 'epoch must be in the future'
+        (( epoch <= now + MAX_FUTURE_SECONDS )) || die 'epoch must be within 8 days'
+
+        if (( dry_run && ! simulated )); then
+            printf 'DRY RUN: would set RTC wakealarm to %s\n' "$epoch"
+            exit 0
+        fi
+        (( EUID == 0 || simulated )) || die 'must be run as root'
+        ensure_state_dir
+        load_owned
+        read_current
+
+        if [[ $current_epoch == "$epoch" && $owned_epoch == "$epoch" ]]; then
+            if (( dry_run )); then
+                printf 'DRY RUN: RTC wakealarm already owned at %s\n' "$epoch"
+            else
+                journal "set: RTC wakealarm already owned at $epoch"
+            fi
+            exit 0
+        fi
+        if (( current_epoch > now )) && [[ $current_epoch != "$owned_epoch" ]]; then
+            die "refusing to replace foreign RTC wakealarm at $current_epoch"
+        fi
+
+        if (( current_epoch != 0 )) && ! printf '0\n' >"$rtc_wakealarm"; then
+            die 'could not clear the existing RTC wakealarm'
+        fi
+        if ! printf '%s\n' "$epoch" >"$rtc_wakealarm"; then
+            die "could not set RTC wakealarm to $epoch"
+        fi
+        read_current
+        [[ $current_epoch == "$epoch" ]] || die "RTC wakealarm verification failed (read '$current_epoch')"
+        save_owned "$epoch"
+        if (( dry_run )); then
+            printf 'DRY RUN: would set RTC wakealarm to %s\n' "$epoch"
+        else
+            journal "set: RTC wakealarm to $epoch"
+        fi
+        ;;
+    clear)
+        [[ $# -eq 0 ]] || usage
+        if (( dry_run && ! simulated )); then
+            printf 'DRY RUN: would clear RTC wakealarm\n'
+            exit 0
+        fi
+        (( EUID == 0 || simulated )) || die 'must be run as root'
+        ensure_state_dir
+        load_owned
+        if [[ -z $owned_epoch ]]; then
+            if (( dry_run )); then
+                printf 'DRY RUN: RTC wakealarm not owned; leaving unchanged\n'
+            else
+                journal 'clear: no owned RTC wakealarm'
+            fi
+            exit 0
+        fi
+
+        read_current
+        if [[ $current_epoch != "$owned_epoch" ]]; then
+            forget_owned
+            if (( dry_run )); then
+                printf 'DRY RUN: RTC wakealarm not owned; leaving unchanged\n'
+            else
+                journal "clear: leaving RTC wakealarm at $current_epoch (not owned)"
+            fi
+            exit 0
+        fi
+        if ! printf '0\n' >"$rtc_wakealarm"; then
+            die 'could not clear RTC wakealarm'
+        fi
+        read_current
+        (( current_epoch == 0 )) || die "RTC wakealarm clear verification failed (read '$current_epoch')"
+        forget_owned
+        if (( dry_run )); then
+            printf 'DRY RUN: would clear RTC wakealarm\n'
+        else
+            journal 'clear: RTC wakealarm'
+        fi
+        ;;
+    *)
+        usage
+        ;;
+esac

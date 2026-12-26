@@ -1,0 +1,7 @@
+# uwsm: environment for the Hyprland session only.
+# A plain cursor instead of Hyprland's own.
+export XCURSOR_THEME=Adwaita HYPRCURSOR_THEME=Adwaita
+# Private settings for this machine live in ~/.config/uling-dots/env (optional).
+if [ -f "$HOME/.config/uling-dots/env" ]; then
+    . "$HOME/.config/uling-dots/env"
+fi

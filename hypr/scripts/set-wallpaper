@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Set the desktop wallpaper (Dolphin's "Set as Wallpaper", or by hand).
+#   set-wallpaper IMAGE                every screen
+#   set-wallpaper --this-screen IMAGE  only the screen with the focused window (Dolphin's)
+# Hyprland: the UlingDots shell draws it (shell/qs Wallpaper service).
+# Outside Hyprland, uses the desktop's wallpaper helper (every screen).
+set -euo pipefail
+
+this_screen=0
+if [[ ${1:-} == --this-screen ]]; then
+    this_screen=1
+    shift
+fi
+[[ $# -eq 1 && -f $1 ]] || { echo "usage: set-wallpaper [--this-screen] IMAGE" >&2; exit 2; }
+img=$(realpath -- "$1")
+
+if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    exec plasma-apply-wallpaperimage "$img"
+fi
+
+qs=(qs -p "$HOME/.local/share/uling-dots/shell/qs" ipc call wallpaper)
+if (( this_screen )); then
+    screen=$(hyprctl -j monitors | jq -r '.[] | select(.focused) | .name')
+    "${qs[@]}" setScreen "$img" "$screen"
+else
+    "${qs[@]}" set "$img"
+fi

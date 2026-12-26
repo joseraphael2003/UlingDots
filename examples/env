@@ -1,0 +1,13 @@
+# Private environment for this computer, sourced by hypr/uwsm/env-hyprland.
+# Copy to ~/.config/uling-dots/env and uncomment or edit what you need.
+
+# Cursor theme and size.
+# export XCURSOR_THEME=Adwaita
+# export XCURSOR_SIZE=24
+# export HYPRCURSOR_THEME=Adwaita
+# export HYPRCURSOR_SIZE=24
+
+# Multi-GPU: choose which DRM devices render and drive outputs. Names come from
+# /dev/dri or /etc/udev/rules.d/61-gpu-names.rules.
+# export AQ_DRM_DEVICES=/dev/dri/igpu:/dev/dri/dgpu
+

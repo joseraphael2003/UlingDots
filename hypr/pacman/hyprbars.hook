@@ -1,0 +1,12 @@
+# Rebuild the user-space Hyprland plugins after Hyprland updates.
+# Template: the installer replaces @USER@ and @DIR@ (the absolute UlingDots install directory).
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = hyprland
+
+[Action]
+Description = Rebuilding UlingDots Hyprland plugins for the new Hyprland...
+When = PostTransaction
+Exec = /usr/bin/runuser -u @USER@ -- @DIR@/hypr/scripts/build-plugins

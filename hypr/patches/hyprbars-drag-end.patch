@@ -1,0 +1,64 @@
+diff --git a/hyprbars/main.cpp b/hyprbars/main.cpp
+index e1b6837..c74027b 100644
+--- a/hyprbars/main.cpp
++++ b/hyprbars/main.cpp
+@@ -17,6 +17,11 @@
+ 
+ #include <algorithm>
+ 
++#include <hyprland/src/layout/LayoutManager.hpp>
++#include <hyprland/src/layout/supplementary/DragController.hpp>
++#include <hyprland/src/layout/target/Target.hpp>
++#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
++#include <hyprland/src/config/lua/ConfigManager.hpp>
+ #include "barDeco.hpp"
+ #include "globals.hpp"
+ 
+@@ -172,6 +177,38 @@ int setLuaTitle(lua_State* L) {
+     return 0;
+ }
+ 
++// Drag-end hook for hypr/snap.lua: Lua config can't see mouse buttons, so when a mouse move or
++// resize of a window ends, call the global Lua function `on_drag_end(address, mode)` if defined.
++// mode = "move" | "resize". Runs on the next event-loop turn, after Hyprland has finished the drop.
++static PHLWINDOWREF g_dragWindow;
++static int          g_dragMode = -1;
++
++static void onDragMotion() {
++    const auto& DC = g_layoutManager->dragController();
++    const auto  T  = DC->target();
++    if (!T)
++        return;
++    g_dragWindow = T->window();
++    g_dragMode   = DC->mode();
++}
++
++static void onDragEnded() {
++    const auto W    = g_dragWindow.lock();
++    const auto MODE = g_dragMode;
++    g_dragWindow.reset();
++    g_dragMode = -1;
++    if (!W || MODE < 0 || Config::mgr()->type() != Config::CONFIG_LUA)
++        return;
++    const auto CODE = std::format("if on_drag_end then on_drag_end('0x{:x}', '{}') end", (uintptr_t)W.get(), MODE == MBIND_MOVE ? "move" : "resize");
++    g_pEventLoopManager->doLater([CODE] {
++        auto lua = dynamicPointerCast<Config::Lua::CConfigManager>(WP<Config::IConfigManager>(Config::mgr()));
++        if (!lua)
++            return;
++        if (auto err = lua->eval(CODE))
++            Log::logger->log(Log::ERR, "[hyprbars] on_drag_end: {}", *err);
++    });
++}
++
+ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+     PHANDLE = handle;
+ 
+@@ -245,6 +282,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+ 
+     static auto P4 = Event::bus()->m_events.config.preReload.listen([&] { onPreConfigReload(); });
+     static auto P5 = Event::bus()->m_events.config.reloaded.listen([&] { onConfigReloaded(); });
++    static auto P6 = g_layoutManager->dragController()->m_events.motion.listen([] { onDragMotion(); });
++    static auto P7 = g_layoutManager->dragController()->m_events.ended.listen([] { onDragEnded(); });
+ 
+     // add deco to existing windows
+     for (auto& w : Desktop::windowState()->windows()) {

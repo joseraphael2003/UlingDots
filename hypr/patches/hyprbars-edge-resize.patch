@@ -1,0 +1,53 @@
+--- a/hyprbars/main.cpp
++++ b/hyprbars/main.cpp
+@@ -17,8 +17,10 @@
+ 
+ #include <algorithm>
+ 
++#define private public
+ #include <hyprland/src/layout/LayoutManager.hpp>
+ #include <hyprland/src/layout/supplementary/DragController.hpp>
++#undef private
+ #include <hyprland/src/layout/target/Target.hpp>
+ #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+ #include <hyprland/src/config/lua/ConfigManager.hpp>
+@@ -183,11 +185,39 @@
+ static PHLWINDOWREF g_dragWindow;
+ static int          g_dragMode = -1;
+ 
++// Edge-only border resize: Hyprland always resizes border grabs from the nearest corner, so
++// grabbing the right edge also changes the height. On the first motion of a border resize
++// (drag started outside the window box), lock it to the grabbed edge; near a corner (within
++// CORNER px along the edge) both axes stay.
++static constexpr double CORNER = 24.0;
++
++static void lockBorderEdge(Layout::Supplementary::CDragStateController* DC) {
++    if (DC->m_dragMode == MBIND_MOVE || DC->m_dragMode == MBIND_INVALID || DC->m_forcedGrabbedCorner.value_or(Layout::CORNER_NONE) != Layout::CORNER_NONE)
++        return;
++    const auto P = DC->m_beginDragPositionXY, S = DC->m_beginDragSizeXY, M = DC->m_beginDragXY;
++    const bool L = M.x < P.x, R = M.x > P.x + S.x, T = M.y < P.y, B = M.y > P.y + S.y;
++    if (!L && !R && !T && !B)
++        return; // started inside the window (Super + right drag): keep the corner behaviour
++    uint8_t e = 0;
++    if (L || R) {
++        e |= L ? Layout::CORNER_LEFT : Layout::CORNER_RIGHT;
++        if (T || M.y < P.y + CORNER) e |= Layout::CORNER_TOP;
++        else if (B || M.y > P.y + S.y - CORNER) e |= Layout::CORNER_BOTTOM;
++    } else {
++        e |= T ? Layout::CORNER_TOP : Layout::CORNER_BOTTOM;
++        if (M.x < P.x + CORNER) e |= Layout::CORNER_LEFT;
++        else if (M.x > P.x + S.x - CORNER) e |= Layout::CORNER_RIGHT;
++    }
++    DC->m_grabbedCorner = sc<Layout::eRectCorner>(e);
++}
++
+ static void onDragMotion() {
+     const auto& DC = g_layoutManager->dragController();
+     const auto  T  = DC->target();
+     if (!T)
+         return;
++    if (g_dragMode < 0)
++        lockBorderEdge(DC.get());
+     g_dragWindow = T->window();
+     g_dragMode   = DC->mode();
+ }

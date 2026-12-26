@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Rebuild every user-space Hyprland plugin for the installed Hyprland (pacman hook entry point).
+# Each build runs even if another fails; the exit status reports any failure.
+dir="$(dirname "$(realpath "$0")")"
+rc=0
+"$dir/build-hyprbars" || rc=1
+"$dir/build-x11-titlebar-drag" || rc=1
+exit $rc

@@ -1,0 +1,131 @@
+# UlingDots
+
+A quiet, near-black dot-matrix desktop for Arch Linux: a [Quickshell](https://quickshell.org) shell with a matching [Hyprland](https://hypr.land) setup.
+
+*Uling* (oo-ling) is Tagalog for charcoal.
+
+![Desktop with widgets](screenshots/desktop.png)
+
+| | |
+|---|---|
+| ![Launcher](screenshots/launcher.png) | ![Control Center](screenshots/control-center.png) |
+| ![Window switcher](screenshots/switcher.png) | ![Settings](screenshots/settings.png) |
+| ![Snap layouts](screenshots/snap.png) | ![Lock screen](screenshots/lock.png) |
+
+## What you get
+
+- Islands at the top, a dock with window previews, a launcher, and a runner for apps, files, sums and web searches
+- Control Center, notifications with quiet hours, clipboard history, calendar, weather, media, timers and alarms
+- Desktop widgets you place on a grid: clock, agenda, weather, system, media, focus timer, AI usage
+- Floating windows with title bars, half and quarter snapping with previews, and an Alt+Tab switcher
+- A Settings app for displays, input, shortcuts, sound, network, power, accent colour and more. No config files needed
+- Its own dot font, Uling Dots
+
+It adapts to the PC: laptop or desktop, one or more screens, AMD, Intel or NVIDIA. What your PC does not have is not shown.
+
+## Requirements
+
+- Arch Linux or an Arch-based system
+- Hyprland 0.57 or newer and Quickshell 0.3.2 (tested with exactly 0.57.2 and 0.3.2)
+
+`packages.txt` lists everything, with a reason for each package.
+
+## Install
+
+```sh
+git clone https://github.com/joseraphael2003/UlingDots ~/.local/share/uling-dots
+~/.local/share/uling-dots/install.sh
+```
+
+The folder matters: everything looks for itself there. The installer asks before it installs packages, and moves existing `~/.config/hypr` and `~/.config/uwsm` aside as `*.before-uling-dots`.
+
+On a fresh system, turn on the services the panels use:
+
+```sh
+sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon
+```
+
+Then log out and choose **Hyprland (uwsm-managed)** on the login screen. Without a login screen, run `uwsm start hyprland-uwsm.desktop` in the console.
+
+**First steps:** press `Super` for the launcher and `Super+,` for Settings. Set your city in Settings → Weather, your screens in Settings → Displays, and add widgets in Settings → Widgets.
+
+**Update:**
+
+```sh
+git -C ~/.local/share/uling-dots pull && ~/.local/share/uling-dots/install.sh
+```
+
+**Uninstall:** `~/.local/share/uling-dots/install.sh --uninstall` removes what it installed and puts your old config back. Files you changed since then stay, and so do your settings in `~/.config/uling-dots`.
+
+## Shortcuts
+
+| Keys | |
+|---|---|
+| `Super` | Launcher |
+| `Alt+Space` | Runner |
+| `Super+Return`, `Super+E`, `Super+B` | Terminal, files, browser |
+| `Super+A`, `Super+N`, `Super+,` | Control Center, notifications, Settings |
+| `Super+Shift+V` | Clipboard history |
+| `Alt+Tab` | Switch windows |
+| `Super+Shift+Arrows` | Snap a window |
+| `Super+Up`, `Super+F`, `Super+V` | Maximize, fullscreen, tile or float |
+| `Super+Q`, `Super+L` | Close window, lock |
+| `Super+1` … `Super+0` | Workspaces, with `Shift` to move the window there |
+| `Super+Shift+S`, `Super+Print` | Screenshot of an area, of the screen |
+| `Super+Shift+Escape` | Log out |
+
+Settings → Shortcuts shows them all and changes them.
+
+## Your own changes
+
+Settings covers most things. For the rest, use these files, which updates never touch (samples in `examples/`):
+
+- `~/.config/uling-dots/local.lua`: your own Hyprland Lua, loaded after ours
+- `~/.config/uling-dots/env`: environment variables for the session
+
+## Optional features
+
+- **Calendar:** install `python-icalendar` and `python-recurring-ical-events`, then list your iCal addresses in `~/.config/uling-dots/calendars.json` and run `chmod 600` on it. Google Calendar needs your own OAuth client; `scripts/calendar-events.py` explains it at the top.
+- **AI usage:** how much of your AI plans is left. Claude and Codex are read through `omp` (the oh-my-pi coding agent), Gemini through `agy` (the Antigravity command line). It appears when one of them is installed and signed in.
+- **Brightness of external screens:** install `ddcutil`.
+- **Alarms that wake a sleeping PC:** `sudo bash ~/.local/share/uling-dots/system/uling-dots-wake/install.sh` lets your user set the hardware clock's wake time without a password.
+
+## Only the shell
+
+You can use the shell with your own Hyprland config. Clone as above, install the shell's packages from `packages.txt`, copy the folders in `shell/assets/fonts/` to `~/.local/share/fonts/`, and start it:
+
+```lua
+hl.on("hyprland.start", function()
+    hl.exec_cmd("qs -p $HOME/.local/share/uling-dots/shell/qs")
+end)
+```
+
+Bind what you need, for example:
+
+```lua
+local shell = "qs -p $HOME/.local/share/uling-dots/shell/qs ipc call "
+hl.bind("SUPER + D", hl.dsp.exec_cmd(shell .. "launcher toggle"))
+hl.bind("SUPER + A", hl.dsp.exec_cmd(shell .. "controlcenter toggle"))
+hl.bind("SUPER + N", hl.dsp.exec_cmd(shell .. "notifications toggle"))
+hl.bind("SUPER + comma", hl.dsp.exec_cmd(shell .. "settings toggle"))
+```
+
+If you tile windows, keep them out from under the islands with `reserved_area = { top = 42, right = 0, bottom = 0, left = 0 }` in your `hl.monitor` rule.
+
+For blur behind the panels, copy the layer rules at the end of `hypr/look.lua`.
+
+Without our Hyprland config there is no snapping, no title bars, no Alt+Tab switcher, and Settings cannot change displays, input, shortcuts, idle times or the cursor. Those pages say so. Only one notification daemon can run, so stop yours first.
+
+## Good to know
+
+- Windows open floating. `Super+V` tiles the active one.
+- Apps keep their own theme. For dark ones: `gsettings set org.gnome.desktop.interface color-scheme prefer-dark` (GTK, Firefox), and for KDE apps install `plasma-workspace` and run `python3 ~/.local/share/uling-dots/scripts/gen-kde-colors.py`.
+- The title bars are a Hyprland plugin built on your PC, and must be rebuilt when Hyprland updates. The installer offers a pacman hook for that. If a new Hyprland is not supported yet, windows have no title bars until it is.
+- Quickshell 0.3.2 can crash if it starts while more than about 40 windows are open.
+- Weather comes from Open-Meteo. It receives the city names you look up and, once a location is set, its coordinates with every forecast. Until you do either, nothing is sent.
+
+This is my own desktop, shared as is. Issues and ideas are welcome, but I cannot promise support.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The fonts, logos and a few other parts have their own terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

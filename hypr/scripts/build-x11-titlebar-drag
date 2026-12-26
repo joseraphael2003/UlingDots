@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build our x11-titlebar-drag plugin (hypr/plugins/x11-titlebar-drag) for the INSTALLED Hyprland and
+# put it where hypr/moveresize.lua looks: ~/.local/lib/uling-dots/x11-titlebar-drag-<version>.so
+# Run by the pacman hook (via build-plugins) after Hyprland updates. If the hooked function changed,
+# the plugin refuses to load; if it no longer compiles, this fails and the .so of the old version is
+# simply not loaded: X11 apps' own title bars stop dragging (Super+drag still works).
+set -euo pipefail
+
+src="$(dirname "$(realpath "$0")")/../plugins/x11-titlebar-drag"
+build="$HOME/.cache/uling-dots/x11-titlebar-drag"
+out="$HOME/.local/lib/uling-dots"
+ver=$(pkg-config --modversion hyprland)
+
+mkdir -p "$build" "$out"
+cp "$src/main.cpp" "$src/Makefile" "$build/"
+make -s -B -C "$build"
+install -m755 "$build/x11-titlebar-drag.so" "$out/x11-titlebar-drag-$ver.so"
+find "$out" -name 'x11-titlebar-drag-*.so' ! -name "x11-titlebar-drag-$ver.so" -delete
+echo "x11-titlebar-drag built for Hyprland $ver"

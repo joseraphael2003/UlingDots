@@ -1,0 +1,11 @@
+[
+  {
+    "name": "Personal",
+    "url": "https://example.com/personal.ics"
+  },
+  {
+    "name": "Work",
+    "google": true,
+    "calendarId": "selected"
+  }
+]

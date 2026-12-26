@@ -1,0 +1,98 @@
+# UlingDots packages (Arch Linux and Arch-based systems, official repositories only).
+# Format: package name, spaces, one short reason. Sections: [required], then optional features.
+# The installer offers missing required packages, then optional ones per feature
+# (default No; --yes installs required packages only). --no-packages only lists them.
+# Terminal: foot is installed only when none of the launch-default terminals
+# (ghostty, kitty, alacritty, konsole) is installed.
+
+[required]
+hyprland                           Compositor; version 0.57 or newer is required.
+lua                                Lua runtime for Hyprland's config.
+uwsm                               Session manager; starts the desktop from a login entry.
+gcc                                Builds the Hyprland title-bar plugins (every window floats).
+make                               Builds the Hyprland title-bar plugins.
+pkgconf                            Reads Hyprland build flags for the plugins.
+git                                Fetches the hyprland-plugins source for the title bars.
+quickshell                         Desktop shell runtime.
+qt6-base                           Qt 6 runtime for Quickshell.
+qt6-declarative                    Qt 6 QML engine for Quickshell.
+qt6-svg                            Qt 6 SVG icon support.
+qt6-wayland                        Qt 6 Wayland support.
+hyprlock                           Lock screen.
+hypridle                           Idle daemon (dim, lock, suspend).
+hyprsunset                         Night light.
+hyprpolkitagent                    Admin password prompts.
+networkmanager                     Wi-Fi and network control.
+libnm                              NetworkManager library for Settings.
+iproute2                           `ip` for connection details.
+bluez                              Bluetooth devices.
+upower                             Battery status.
+power-profiles-daemon              Power profiles.
+polkit                             Policy authorization.
+pipewire                           Audio server.
+pipewire-pulse                     PulseAudio compatibility for apps.
+wireplumber                        PipeWire session manager.
+libpulse                           `pactl` and `paplay` for notifications and controls.
+sound-theme-freedesktop            Notification and alarm sounds.
+playerctl                          Media keys.
+brightnessctl                      Internal screen brightness.
+libnotify                          `notify-send` notifications.
+glib2                              `gdbus` and `gsettings` support.
+dbus                               D-Bus helpers.
+systemd                            `systemctl`, `loginctl`, `timedatectl`, `systemd-inhibit`.
+util-linux                         `lsblk` and `logger`.
+pciutils                           `lspci` for GPU names in About.
+gawk                               `awk` for system stats.
+curl                               Weather lookup and forecast.
+python                             Runs the Settings and calendar helpers.
+python-gobject                     Python GObject bindings for Settings.
+gobject-introspection-runtime      GObject type libraries for Python.
+xkeyboard-config                   Keyboard layout list in Settings.
+cliphist                           Clipboard history.
+wl-clipboard                       `wl-copy` and `wl-paste` for the clipboard.
+grim                               Screenshots.
+slurp                              Area selection for screenshots.
+libqalculate                       `qalc` for the Runner calculator and conversions (Alt+Space).
+fd                                 Fast file search in the launcher.
+xdg-utils                          Opens links and default apps.
+kdialog                            File and folder dialogs in Settings.
+jq                                 Reads settings for the terminal choice and per-screen wallpaper.
+breeze-icons                       App icons.
+adwaita-cursors                    Mouse cursor.
+ttf-material-symbols-variable      Material Symbols icon font used by the shell.
+foot                               Terminal when ghostty, kitty, alacritty or konsole is not installed.
+
+[external brightness]
+ddcutil                            Brightness for external monitors.
+
+[calendar]
+python-icalendar                   Reads iCal feeds.
+python-recurring-ical-events       Expands recurring events.
+
+[Google calendar]
+python-google-auth-oauthlib        Google sign-in for Google calendars.
+python-google-api-python-client    Google Calendar API access.
+
+[image clipboard]
+imagemagick                        Thumbnails for copied images.
+
+[KDE colour scheme]
+plasma-workspace                   Applies the UlingDots colours to KDE/Qt apps.
+
+[KDE apps]
+dolphin                            File manager; also enables the "Set as Wallpaper" menu.
+kcalc                              KCalc calculator app.
+spectacle                          Screenshot editor.
+
+[portals]
+xdg-desktop-portal                 File pickers and screen sharing for apps.
+xdg-desktop-portal-hyprland        Hyprland portal backend.
+xdg-desktop-portal-kde             KDE portal backend.
+
+[KWallet]
+kwallet-pam                        Opens KWallet with the login password.
+kwallet                            KWallet secret service for KDE apps.
+
+# Offered only when an NVIDIA display controller is present (vendor 0x10de, class 0x03*).
+[NVIDIA stats]
+nvidia-utils                       `nvidia-smi` GPU stats and PRIME offload on NVIDIA systems.

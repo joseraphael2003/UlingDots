@@ -1,0 +1,81 @@
+#!/bin/bash
+# launch-default browser|files|terminal [folder]: start the user's default application.
+# Falls back to the first installed from a short list per role; nothing installed: notify.
+set -u
+
+role=${1-}
+folder=${2-}
+case $role in
+    browser|files|terminal) ;;
+    *) echo "usage: launch-default browser|files|terminal [folder]" >&2; exit 2 ;;
+esac
+
+IFS=: read -ra data_dirs <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
+# Path of an installed desktop entry ID, or nothing.
+desktop_file() {
+    local id=$1 dir
+    [[ -n $id ]] || return 0
+    for dir in "${data_dirs[@]}"; do
+        if [[ -f $dir/applications/$id ]]; then
+            printf '%s\n' "$dir/applications/$id"
+            return 0
+        fi
+    done
+}
+
+case $role in
+    browser)
+        candidates=(zen firefox chromium brave-browser)
+        id=$(xdg-mime query default x-scheme-handler/https 2>/dev/null) ;;
+    files)
+        candidates=(org.kde.dolphin org.gnome.Nautilus thunar)
+        id=$(xdg-mime query default inode/directory 2>/dev/null) ;;
+    terminal)
+        candidates=(com.mitchellh.ghostty kitty foot Alacritty org.kde.konsole)
+        id=$(jq -r '.apps.terminal // empty' "$HOME/.config/uling-dots/settings.json" 2>/dev/null) ;;
+esac
+
+path=$(desktop_file "$id")
+if [[ -z $path ]]; then
+    for candidate in "${candidates[@]}"; do
+        path=$(desktop_file "$candidate.desktop")
+        if [[ -n $path ]]; then
+            id=$candidate.desktop
+            break
+        fi
+    done
+fi
+if [[ -z $path ]]; then
+    case $role in
+        browser)  what="web browser" ;;
+        files)    what="file manager" ;;
+        terminal) what="terminal" ;;
+    esac
+    message="Install a $what to open this."
+    notify-send "No $what installed" "$message" 2>/dev/null || echo "launch-default: $message" >&2
+    exit 1
+fi
+
+# Folder: file managers receive it as an argument; a terminal inherits the working directory.
+args=()
+if [[ -n $folder ]]; then
+    if [[ $role == files ]]; then
+        args=("$folder")
+    elif [[ $role == terminal ]]; then
+        cd -- "$folder" || { echo "launch-default: no such folder: $folder" >&2; exit 1; }
+    fi
+fi
+
+if command -v uwsm >/dev/null 2>&1 && uwsm check is-active compositor-only >/dev/null 2>&1; then
+    exec uwsm app -- "$id" "${args[@]}"
+fi
+if command -v gio >/dev/null 2>&1; then
+    exec gio launch "$path" "${args[@]}"
+fi
+if command -v gtk-launch >/dev/null 2>&1; then
+    exec gtk-launch "$id" "${args[@]}"
+fi
+message="Cannot start $id: install uwsm or gio (glib2)."
+notify-send "Cannot start application" "$message" 2>/dev/null || echo "launch-default: $message" >&2
+exit 1

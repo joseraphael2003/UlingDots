@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Service
+MimeType=image/jpeg;image/png;image/webp;image/avif;image/jxl;image/bmp;image/gif;image/tiff;
+Actions=allScreens;thisScreen;
+X-KDE-Submenu=Set as Wallpaper
+X-KDE-Priority=TopLevel
+Icon=preferences-desktop-wallpaper
+
+[Desktop Action allScreens]
+Name=Both Screens
+Icon=preferences-desktop-wallpaper
+Exec=sh -c '"$HOME/.local/share/uling-dots/hypr/scripts/set-wallpaper" "$1"' _ %f
+
+[Desktop Action thisScreen]
+Name=This Screen Only
+Icon=video-display
+Exec=sh -c '"$HOME/.local/share/uling-dots/hypr/scripts/set-wallpaper" --this-screen "$1"' _ %f

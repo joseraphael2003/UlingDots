@@ -1,0 +1,248 @@
+diff --git a/hyprbars/barDeco.cpp b/hyprbars/barDeco.cpp
+index 7d4aa53..a18615e 100644
+--- a/hyprbars/barDeco.cpp
++++ b/hyprbars/barDeco.cpp
+@@ -1,3 +1,8 @@
++#include <regex>
++#include <hyprland/src/render/pass/SurfacePassElement.hpp>
++#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
++#include <hyprland/src/desktop/view/WLSurface.hpp>
++#include <hyprland/src/protocols/core/Compositor.hpp>
+ #include "barDeco.hpp"
+ 
+ #include <hyprland/src/Compositor.hpp>
+@@ -523,6 +528,102 @@ void CHyprBar::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float
+     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBarPassElement>(data));
+ }
+ 
++// Overdraw the top-corner squares after the original surface pass. A plugin cannot alter the
++// original rounded and blur masks, so configured classes that need those masks are skipped.
++namespace {
++    class CCornerSurfacePassElement : public CSurfacePassElement {
++      public:
++        CCornerSurfacePassElement(const SRenderData& data, const CBox& box) : CSurfacePassElement(data), m_box(box) {}
++        // The element covers only its corner: no occlusion claims beyond it, nothing else culled.
++        virtual CRegion opaqueRegion(Render::CRenderContext&) override {
++            return {};
++        }
++        virtual std::optional<CBox> boundingBox(Render::CRenderContext&) override {
++            return m_box;
++        }
++        virtual const char* passName() override {
++            return "CHyprBarCornerPassElement";
++        }
++
++      private:
++        CBox m_box; // monitor-local, logical
++    };
++}
++
++void CHyprBar::renderSquareTopCorners(Render::CRenderContext& ctx, PHLMONITOR pMonitor, const Render::SWindowRenderPresentation& presentation) {
++    const auto PWINDOW = m_pWindow.lock();
++    if (!PWINDOW || !pMonitor || !g_pGlobalState->config.squareTopCorners->value())
++        return;
++
++    const int R = sc<int>(std::ceil(PWINDOW->presentation().rounding()));
++    if (R <= 0 || PWINDOW->effects().hasActiveTransformers() || Fullscreen::controller()->isFullscreen(PWINDOW))
++        return;
++    if (presentation.alpha < 1.F || presentation.fadeAlpha < 1.F || presentation.workspaceOffsetAnimating)
++        return;
++
++    const auto SURF = PWINDOW->wlSurface() ? PWINDOW->wlSurface()->resource() : nullptr;
++    if (!SURF || !SURF->m_current.texture || SURF->m_current.size.x < 2 * R || SURF->m_current.size.y < R)
++        return;
++
++    const Vector2D POS  = PWINDOW->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) + presentation.workspaceOffset + presentation.floatingOffset;
++    const Vector2D SIZE = PWINDOW->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++    if (SIZE.x < 2 * R || SIZE.y < R)
++        return;
++
++    // Keep configured classes rounded even if their buffer format happens to be opaque.
++    const std::string SKIP = g_pGlobalState->config.squareCornersSkip->value();
++    if (!SKIP.empty()) {
++        try {
++            if (std::regex_search(PWINDOW->metadata().appID(), std::regex(SKIP)))
++                return;
++        } catch (...) { return; }
++    }
++
++    CSurfacePassElement::SRenderData rd = {pMonitor};
++    rd.workspacePresentation           = presentation;
++    rd.pos                             = POS;
++    rd.w                               = std::max(SIZE.x, 5.0);
++    rd.h                               = std::max(SIZE.y, 5.0);
++    rd.dontRound                       = true;
++    rd.rounding                        = 0;
++    rd.alpha                           = 1.F;
++    rd.fadeAlpha                       = 1.F;
++    rd.blur                            = false;
++    rd.decorate                        = false;
++    rd.pWindow                         = PWINDOW;
++
++    // Cover each corner square, including the smoothstep fringe. Two clips replace the old
++    // per-scanline surface passes.
++    const double SCALE = pMonitor->m_scale;
++    CBox WINDOWPIXELS{POS.x - pMonitor->m_position.x, POS.y - pMonitor->m_position.y, std::max(SIZE.x, 5.0), std::max(SIZE.y, 5.0)};
++    WINDOWPIXELS.scale(SCALE).round();
++    const double CORNERWIDTH = CBox{0, 0, sc<double>(R), sc<double>(R)}.scale(SCALE).round().width;
++    const double CORNERHEIGHT = CORNERWIDTH;
++    if (CORNERWIDTH <= 0 || CORNERHEIGHT <= 0)
++        return;
++
++    const CBox LEFTCLIP{WINDOWPIXELS.x, WINDOWPIXELS.y, CORNERWIDTH, CORNERHEIGHT};
++    const CBox RIGHTCLIP{WINDOWPIXELS.x + WINDOWPIXELS.width - CORNERWIDTH, WINDOWPIXELS.y, CORNERWIDTH, CORNERHEIGHT};
++
++    // Draw each surface in at most two corner clips.
++    SURF->breadthfirst(
++        [&](SP<CWLSurfaceResource> s, const Vector2D& offset, void*) {
++            if (!s->m_current.texture || s->m_current.size.x < 1 || s->m_current.size.y < 1)
++                return;
++            rd.surface     = s;
++            rd.texture     = s->m_current.texture;
++            rd.localPos    = offset;
++            rd.mainSurface = s == SURF;
++            for (int CORNER = 0; CORNER < 2; ++CORNER) {
++                const CBox& CLIP = CORNER == 0 ? LEFTCLIP : RIGHTCLIP;
++                rd.clipBox = CLIP;
++                const CBox LOGICAL = CLIP.copy().scale(1.0 / SCALE);
++                Render::IHyprRenderer::addPassElement(ctx, makeUnique<CCornerSurfacePassElement>(rd, LOGICAL));
++            }
++        },
++        nullptr);
++}
++
+ void CHyprBar::renderPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, const float& a) {
+     const auto  PWINDOW = m_pWindow.lock();
+ 
+@@ -780,3 +881,42 @@ void CHyprBar::damageOnButtonHover() {
+         offset += BARBUTTONPADDING + b.size;
+     }
+ }
++
++CHyprBarCorners::CHyprBarCorners(PHLWINDOW w, WP<CHyprBar> bar) : IHyprWindowDecoration(w), m_pWindow(w), m_bar(bar) {}
++
++SDecorationPositioningInfo CHyprBarCorners::getPositioningInfo() {
++    SDecorationPositioningInfo info;
++    info.policy = DECORATION_POSITION_ABSOLUTE;
++    return info;
++}
++
++void CHyprBarCorners::onPositioningReply(const SDecorationPositioningReply&) {}
++
++void CHyprBarCorners::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float&, const Render::SWindowRenderPresentation& presentation) {
++    const auto BAR = m_bar.lock();
++    if (!BAR || BAR->m_hidden || !validMapped(m_pWindow) || !g_pGlobalState->config.enabled->value())
++        return;
++    if (!m_pWindow->m_ruleApplicator->decorate().valueOrDefault())
++        return;
++    BAR->renderSquareTopCorners(ctx, monitor, presentation);
++}
++
++eDecorationType CHyprBarCorners::getDecorationType() {
++    return DECORATION_CUSTOM;
++}
++
++void CHyprBarCorners::updateWindow(PHLWINDOW) {}
++
++void CHyprBarCorners::damageEntire() {}
++
++eDecorationLayer CHyprBarCorners::getDecorationLayer() {
++    return DECORATION_LAYER_OVER;
++}
++
++uint64_t CHyprBarCorners::getDecorationFlags() {
++    return DECORATION_NON_SOLID;
++}
++
++std::string CHyprBarCorners::getDisplayName() {
++    return "HyprbarCorners";
++}
+diff --git a/hyprbars/barDeco.hpp b/hyprbars/barDeco.hpp
+index 5b6a35e..7d55a03 100644
+--- a/hyprbars/barDeco.hpp
++++ b/hyprbars/barDeco.hpp
+@@ -54,6 +54,8 @@ class CHyprBar : public IHyprWindowDecoration {
+ 
+     WP<CHyprBar>                       m_self;
+ 
++    void                               renderSquareTopCorners(Render::CRenderContext& ctx, PHLMONITOR, const Render::SWindowRenderPresentation& presentation);
++
+   private:
+     SBoxExtents                m_seExtents;
+ 
+@@ -126,4 +128,26 @@ class CHyprBar : public IHyprWindowDecoration {
+     size_t getVisibleButtonCount(Config::INTEGER barButtonPadding, Config::INTEGER barPadding, const Vector2D& bufferSize, const float scale);
+ 
+     friend class CBarPassElement;
++    friend class CHyprBarCorners;
++};
++
++// Local patch: overdraws top-corner squares after the window.
++class CHyprBarCorners : public IHyprWindowDecoration {
++  public:
++    CHyprBarCorners(PHLWINDOW, WP<CHyprBar>);
++    virtual ~CHyprBarCorners() = default;
++
++    virtual SDecorationPositioningInfo getPositioningInfo();
++    virtual void                       onPositioningReply(const SDecorationPositioningReply& reply);
++    virtual void                       draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& a, const Render::SWindowRenderPresentation& presentation);
++    virtual eDecorationType            getDecorationType();
++    virtual void                       updateWindow(PHLWINDOW);
++    virtual void                       damageEntire();
++    virtual eDecorationLayer           getDecorationLayer();
++    virtual uint64_t                   getDecorationFlags();
++    virtual std::string                getDisplayName();
++
++  private:
++    PHLWINDOWREF m_pWindow;
++    WP<CHyprBar> m_bar;
+ };
+diff --git a/hyprbars/globals.hpp b/hyprbars/globals.hpp
+index 234b1dd..0448a2f 100644
+--- a/hyprbars/globals.hpp
++++ b/hyprbars/globals.hpp
+@@ -41,8 +41,8 @@ struct SGlobalState {
+         SP<Config::Values::CFontWeightValue> barTextWeight;
+         SP<Config::Values::CIntValue>        barPadding;
+         SP<Config::Values::CIntValue>        barButtonPadding;
+-        SP<Config::Values::CBoolValue>       barBlur, barTitleEnabled, barPartOfWindow, barPrecedenceOverBorder, enabled, iconOnHover, buttonsOnHover;
+-        SP<Config::Values::CStringValue>     barTextFont, barTextAlign, barButtonsAlignment, onDoubleClick;
++        SP<Config::Values::CBoolValue>       barBlur, barTitleEnabled, barPartOfWindow, barPrecedenceOverBorder, enabled, iconOnHover, buttonsOnHover, squareTopCorners;
++        SP<Config::Values::CStringValue>     barTextFont, barTextAlign, barButtonsAlignment, onDoubleClick, squareCornersSkip;
+     } config;
+ };
+ 
+diff --git a/hyprbars/main.cpp b/hyprbars/main.cpp
+index 0d0fe16..c74027b 100644
+--- a/hyprbars/main.cpp
++++ b/hyprbars/main.cpp
+@@ -43,7 +43,10 @@ static void onNewWindow(PHLWINDOW window) {
+         auto bar = Hyprutils::Memory::makeShared<CHyprBar>(window);
+         g_pGlobalState->bars.emplace_back(bar);
+         bar->m_self = bar;
++        // Local patch: top-corner overdraw, drawn after the window (OVER layer).
++        auto corners = Hyprutils::Memory::makeShared<CHyprBarCorners>(window, bar);
+         HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(bar));
++        HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(corners));
+     }
+ }
+ 
+@@ -257,6 +260,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barTextSize);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barTextWeight);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barTitleEnabled);
++    g_pGlobalState->config.squareTopCorners = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:square_top_corners", "Square the window's top corners under the bar", true);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.squareTopCorners);
++    g_pGlobalState->config.squareCornersSkip = makeShared<Config::Values::CStringValue>("plugin:hyprbars:square_corners_skip", "Regex of window classes that keep rounded top corners", "");
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.squareCornersSkip);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barBlur);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barTextFont);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barTextAlign);
+@@ -296,6 +303,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
+         m->m_scheduledRecalc = true;
+ 
+     g_pHyprRenderer->context().m_pass.removeAllOfType("CBarPassElement");
++    g_pHyprRenderer->context().m_pass.removeAllOfType("CHyprBarCornerPassElement");
+ 
+     Desktop::Rule::windowEffects()->unregisterEffect(g_pGlobalState->barColorRuleIdx);
+     Desktop::Rule::windowEffects()->unregisterEffect(g_pGlobalState->titleColorRuleIdx);

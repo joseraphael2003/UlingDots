@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Build the hyprbars plugin for the INSTALLED Hyprland and put it where hypr/bars.lua looks:
+#   ~/.local/lib/uling-dots/hyprbars-<version>.so
+# Uses the plugin commit hyprland-plugins pins for this Hyprland commit (hyprpm.toml), else
+# the newest commit. Run by the pacman hook (hypr/pacman/hyprbars.hook) after Hyprland updates;
+# A required patch (hypr/patches/hyprbars-*.patch) that no longer applies fails the build like an
+# incompatible plugin does; a failed build leaves windows without title bars until the plugin
+# catches up. Optional patches (hypr/patches/optional/*.patch, e.g. square top corners) are
+# dropped with a warning when they don't apply or don't compile: the bars still build.
+set -euo pipefail
+
+src="$HOME/.cache/uling-dots/hyprbars/src"
+out="$HOME/.local/lib/uling-dots"
+ver=$(pkg-config --modversion hyprland)
+commit=$(Hyprland --version | grep -oE 'commit [0-9a-f]{40}' | cut -d' ' -f2)
+
+[[ -d $src/.git ]] || git clone -q https://github.com/hyprwm/hyprland-plugins "$src"
+git -C "$src" fetch -q origin
+git -C "$src" checkout -q origin/HEAD -- hyprpm.toml 2>/dev/null || true
+
+pin=$(git -C "$src" show origin/HEAD:hyprpm.toml | grep -oE "\[\"$commit\", \"[0-9a-f]{40}\"\]" | grep -oE '[0-9a-f]{40}"\]$' | tr -d '"]' || true)
+git -C "$src" checkout -q --force "${pin:-origin/HEAD}"
+patches="$(dirname "$(realpath "$0")")/../patches"
+# Required local patches: per-button hover colour and icon.
+apply_required() {
+    git -C "$src" checkout -q --force "${pin:-origin/HEAD}"
+    git -C "$src" clean -qfd
+    for p in "$patches"/hyprbars-*.patch; do
+        git -C "$src" apply "$p"
+    done
+}
+apply_required
+skipped=()
+for p in "$patches"/optional/*.patch; do
+    [[ -e $p ]] || continue
+    git -C "$src" apply "$p" 2>/dev/null || skipped+=("$(basename "$p") (does not apply)")
+done
+if ! { rm -f "$src/hyprbars/hyprbars.so"; make -s -C "$src/hyprbars" all; } >/dev/null 2>&1; then
+    # Retry with the required patches only; if that fails too, the plugin itself is incompatible.
+    apply_required
+    skipped=("all optional patches (build failed with them)")
+    { rm -f "$src/hyprbars/hyprbars.so"; make -s -C "$src/hyprbars" all; } >/dev/null
+fi
+for s in "${skipped[@]}"; do
+    echo "hyprbars: skipped optional patch: $s" >&2
+done
+mkdir -p "$out"
+install -m755 "$src/hyprbars/hyprbars.so" "$out/hyprbars-$ver.so"
+find "$out" -name 'hyprbars-*.so' ! -name "hyprbars-$ver.so" -delete
+echo "hyprbars built for Hyprland $ver (plugin ${pin:-latest})"
