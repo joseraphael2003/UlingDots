@@ -4,10 +4,11 @@ import Quickshell
 import Quickshell.Io
 
 // Live weather telemetry from Open-Meteo for Config.weatherCity / weatherLat / weatherLon.
-// With no location set there is no request; lookupCity() resolves a city through Open-Meteo's
-// geocoding API. Caches the last response at ~/.local/state/uling-dots/weather.json for
-// instant reload, polls at most every 15 minutes (and on open if stale), retains stale data
-// on error, and keeps the last good forecast when a refresh fails.
+// With no location set there is no request; search() queries Open-Meteo's geocoding API
+// and locate() performs an opt-in one-shot IP lookup via ipwho.is. Caches the last response
+// at ~/.local/state/uling-dots/weather.json for instant reload, polls at most every 15 minutes
+// (and on open if stale), retains stale data on error, and keeps the last good forecast when
+// a refresh fails.
 Singleton {
     id: root
 
@@ -15,8 +16,12 @@ Singleton {
     property bool loading: false
     property bool stale: false
     property string fetchError: ""
-    property bool lookupBusy: false
-    property string lookupError: ""
+    property var searchResults: []
+    property string searchState: "idle" // "idle" | "searching" | "empty" | "error"
+    property string searchError: ""
+    property bool locateBusy: false
+    property string locateError: ""
+    property bool locationApproximate: false
     property double fetchedAtMs: 0
     property double _lastRequestMs: 0
     property bool _cacheRead: false
@@ -24,8 +29,15 @@ Singleton {
     property string _payloadLocation: ""
     property var _responseText: null
     property var _exitCode: null
-    property var _lookupText: null
-    property var _lookupExit: null
+    property int _searchReqId: 0
+    property int _runningSearchId: 0
+    property string _pendingSearchQuery: ""
+    property int _pendingSearchId: 0
+    property var _searchText: null
+    property var _searchExit: null
+    property string _locateFrom: "" // the place when it was asked
+    property var _locateText: null
+    property var _locateExit: null
 
     readonly property bool hasLocation: Config.hasLocation
     readonly property string city: Config.weatherCity
@@ -373,65 +385,283 @@ Singleton {
             fetch();
     }
 
-    // Resolve a city name through Open-Meteo's geocoding API and save the first result.
-    function lookupCity(query) {
-        const name = String(query ?? "").trim();
-        lookupError = "";
-        if (!Settings.ready)
+    function _cleanText(value, maxLen) {
+        if (typeof value !== "string")
+            return "";
+        return value.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
+    }
+
+    function _validCoord(value, limit) {
+        if (!_isFiniteNumber(value))
             return false;
-        if (!name) {
-            lookupError = "Enter a city name.";
+        const n = Number(value);
+        return n >= -limit && n <= limit;
+    }
+
+    function _formatRegionLabel(region, countryCode, lat, lon) {
+        const joined = [region, countryCode]
+            .filter(part => typeof part === "string" && part.length > 0)
+            .join(" · ").toUpperCase();
+        return joined || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+    }
+
+    // Debounced city search (300 ms, >= 2 characters, up to 6 results).
+    function search(text) {
+        const query = _cleanText(String(text ?? ""), 120);
+        searchDebounce.stop();
+        _searchReqId += 1;
+        const reqId = _searchReqId;
+        _pendingSearchQuery = "";
+        _pendingSearchId = 0;
+
+        if (!Settings.ready) {
+            searchResults = [];
+            searchState = "idle";
+            searchError = "";
+            return reqId;
+        }
+        if (query.length < 2) {
+            _abortSearchProc();
+            searchResults = [];
+            searchState = "idle";
+            searchError = "";
+            return reqId;
+        }
+
+        _pendingSearchQuery = query;
+        _pendingSearchId = reqId;
+        searchState = "searching";
+        searchError = "";
+        searchDebounce.start();
+        return reqId;
+    }
+
+    function cancelSearch() {
+        searchDebounce.stop();
+        _searchReqId += 1;
+        _pendingSearchQuery = "";
+        _pendingSearchId = 0;
+        _abortSearchProc();
+        searchResults = [];
+        searchState = "idle";
+        searchError = "";
+    }
+
+    function _abortSearchProc() {
+        _searchText = null;
+        _searchExit = null;
+        if (searchProc.running)
+            searchProc.running = false;
+    }
+
+    function _launchPendingSearch() {
+        if (!_pendingSearchQuery || _pendingSearchId !== _searchReqId)
+            return;
+        if (searchProc.running) {
+            searchProc.running = false;
+            return;
+        }
+        const query = _pendingSearchQuery;
+        const reqId = _pendingSearchId;
+        _pendingSearchQuery = "";
+        _pendingSearchId = 0;
+        _runningSearchId = reqId;
+        _searchText = null;
+        _searchExit = null;
+        searchState = "searching";
+        searchError = "";
+        searchProc.command = ["curl", "-fsS", "--max-time", "12",
+            "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(query)
+                + "&count=6&language=en&format=json"];
+        searchProc.running = true;
+    }
+
+    function _collectSearchOutput() {
+        if (_searchExit === null || _searchText === null)
+            return;
+        const reqId = _runningSearchId;
+        const exitCode = _searchExit;
+        const text = _searchText;
+        _searchExit = null;
+        _searchText = null;
+        handleSearchReply(reqId, exitCode, text);
+    }
+
+    // Parse a geocoding reply for reqId; stale ids are ignored.
+    function handleSearchReply(reqId, exitCode, text) {
+        if (reqId !== _searchReqId)
+            return false;
+        if (exitCode !== 0) {
+            searchResults = [];
+            searchState = "error";
+            searchError = "Couldn't search cities. Check your connection.";
             return false;
         }
-        if (lookupProc.running) {
-            lookupError = "Still looking up the previous city.";
+        let data = null;
+        try {
+            data = JSON.parse(String(text ?? ""));
+        } catch (e) {
+            searchResults = [];
+            searchState = "error";
+            searchError = "Received an invalid reply. Try again.";
             return false;
         }
-        lookupBusy = true;
-        _lookupText = null;
-        _lookupExit = null;
-        lookupProc.command = ["curl", "-fsS", "--max-time", "12",
-            "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(name)
-                + "&count=1&language=en&format=json"];
-        lookupProc.running = true;
+        if (!data || typeof data !== "object" || (data.results !== undefined && !Array.isArray(data.results))) {
+            searchResults = [];
+            searchState = "error";
+            searchError = "Received an invalid reply. Try again.";
+            return false;
+        }
+
+        const raw = Array.isArray(data.results) ? data.results : [];
+        const items = [];
+        const counts = ({});
+        for (let i = 0; i < raw.length && items.length < 6; ++i) {
+            const entry = raw[i];
+            if (!entry || typeof entry !== "object")
+                continue;
+            const name = _cleanText(entry.name, 80);
+            if (!name || !_validCoord(entry.latitude, 90) || !_validCoord(entry.longitude, 180))
+                continue;
+            const lat = Number(entry.latitude);
+            const lon = Number(entry.longitude);
+            const admin1 = _cleanText(entry.admin1, 80);
+            const country = _cleanText(entry.country, 80);
+            const countryCode = _cleanText(entry.country_code, 8).toUpperCase();
+            const subtitleParts = [];
+            if (admin1)
+                subtitleParts.push(admin1);
+            if (country)
+                subtitleParts.push(country);
+            else if (countryCode)
+                subtitleParts.push(countryCode);
+            const subtitle = subtitleParts.join(", ");
+            const coords = `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+            const regionLabel = _formatRegionLabel(admin1, countryCode, lat, lon);
+            const key = name.toLowerCase() + "\0" + subtitle.toLowerCase();
+            counts[key] = (counts[key] ?? 0) + 1;
+            items.push({
+                name: name,
+                admin1: admin1,
+                country: country,
+                countryCode: countryCode,
+                lat: lat,
+                lon: lon,
+                subtitle: subtitle,
+                coords: coords,
+                regionLabel: regionLabel,
+                showCoords: false,
+                _key: key
+            });
+        }
+        for (let i = 0; i < items.length; ++i) {
+            items[i].showCoords = (counts[items[i]._key] ?? 0) > 1;
+            delete items[i]._key;
+        }
+
+        searchResults = items;
+        if (items.length === 0) {
+            searchState = "empty";
+            searchError = "No matching cities found.";
+            return true;
+        }
+        searchState = "idle";
+        searchError = "";
         return true;
     }
 
-    function _finishLookup() {
-        if (_lookupExit === null || _lookupText === null)
-            return;
-        const exitCode = _lookupExit;
-        const text = _lookupText;
-        _lookupExit = null;
-        _lookupText = null;
-        lookupBusy = false;
-        let parsed = false;
-        let result = null;
-        if (exitCode === 0) {
-            try {
-                const data = JSON.parse(text);
-                parsed = true;
-                const first = Array.isArray(data?.results) ? data.results[0] : null;
-                if (first && typeof first.name === "string" && _isFiniteNumber(first.latitude) && _isFiniteNumber(first.longitude))
-                    result = first;
-            } catch (e) {}
+    function choose(result) {
+        if (!Settings.ready || !result || typeof result !== "object")
+            return false;
+        const name = _cleanText(result.name, 80);
+        if (!name || !_validCoord(result.lat, 90) || !_validCoord(result.lon, 180)) {
+            searchState = "error";
+            searchError = "That city could not be saved.";
+            return false;
         }
-        if (!result) {
-            lookupError = parsed ? "City not found" : "Couldn't look up the city. Check your connection.";
-            return;
-        }
-        const lat = Number(result.latitude);
-        const lon = Number(result.longitude);
-        const region = [result.admin1, result.country_code]
-            .filter(part => typeof part === "string" && part.length > 0)
-            .join(" · ").toUpperCase() || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+        const lat = Number(result.lat);
+        const lon = Number(result.lon);
+        const region = _cleanText(result.regionLabel, 120)
+            || _formatRegionLabel(_cleanText(result.admin1, 80), _cleanText(result.countryCode, 8).toUpperCase(), lat, lon);
+        cancelSearch();
         const previous = _location;
-        if (!Settings.setWeather(result.name, lat, lon, region)) {
-            lookupError = "That city could not be saved.";
-            return;
+        if (!Settings.setWeather(name, lat, lon, region)) {
+            searchState = "error";
+            searchError = "That city could not be saved.";
+            return false;
         }
+        locateError = "";
+        locationApproximate = false;
         if (previous === _location)
             refreshNow();
+        return true;
+    }
+
+    // Opt-in one-shot IP lookup via ipwho.is; never called automatically.
+    function locate() {
+        locateError = "";
+        if (!Settings.ready || locateBusy)
+            return false;
+        locateBusy = true;
+        _locateFrom = _location;
+        _locateText = null;
+        _locateExit = null;
+        locateProc.command = ["curl", "-fsS", "--max-time", "12", "https://ipwho.is/"];
+        locateProc.running = true;
+        return true;
+    }
+
+    function _collectLocateOutput() {
+        if (_locateExit === null || _locateText === null)
+            return;
+        const exitCode = _locateExit;
+        const text = _locateText;
+        _locateExit = null;
+        _locateText = null;
+        handleLocateReply(exitCode, text);
+    }
+
+    // Parse an ipwho.is reply reading only city, region, country_code, latitude and longitude.
+    function handleLocateReply(exitCode, text) {
+        locateBusy = false;
+        if (_locateFrom !== _location)
+            return false; // another place was chosen meanwhile
+        if (exitCode !== 0) {
+            locateError = "Couldn't get approximate location. Check your connection.";
+            return false;
+        }
+        let data = null;
+        try {
+            data = JSON.parse(String(text ?? ""));
+        } catch (e) {
+            locateError = "Couldn't use approximate location. Search for a city instead.";
+            return false;
+        }
+        if (!data || typeof data !== "object" || data.success === false) {
+            locateError = "Couldn't use approximate location. Search for a city instead.";
+            return false;
+        }
+        const city = _cleanText(data.city, 80);
+        if (!city || !_validCoord(data.latitude, 90) || !_validCoord(data.longitude, 180)) {
+            locateError = "Couldn't use approximate location. Search for a city instead.";
+            return false;
+        }
+        const lat = Number(data.latitude);
+        const lon = Number(data.longitude);
+        const region = _cleanText(data.region, 80);
+        const countryCode = _cleanText(data.country_code, 8).toUpperCase();
+        const regionLabel = _formatRegionLabel(region, countryCode, lat, lon);
+        const previous = _location;
+        if (!Settings.setWeather(city, lat, lon, regionLabel)) {
+            locateError = "That location could not be saved.";
+            return false;
+        }
+        cancelSearch();
+        locateError = "";
+        locationApproximate = true;
+        if (previous === _location)
+            refreshNow();
+        return true;
     }
 
     function _scheduleTimer() {
@@ -583,17 +813,44 @@ Singleton {
         }
     }
 
+    Timer {
+        id: searchDebounce
+        interval: 300
+        repeat: false
+        onTriggered: root._launchPendingSearch()
+    }
+
     Process {
-        id: lookupProc
+        id: searchProc
         stdout: StdioCollector {
             onStreamFinished: {
-                root._lookupText = text;
-                root._finishLookup();
+                if (root._runningSearchId !== root._searchReqId)
+                    return;
+                root._searchText = text;
+                root._collectSearchOutput();
             }
         }
         onExited: code => {
-            root._lookupExit = code;
-            root._finishLookup();
+            if (root._runningSearchId === root._searchReqId) {
+                root._searchExit = code;
+                root._collectSearchOutput();
+            }
+            if (root._pendingSearchQuery && root._pendingSearchId === root._searchReqId && !searchDebounce.running)
+                Qt.callLater(root._launchPendingSearch);
+        }
+    }
+
+    Process {
+        id: locateProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root._locateText = text;
+                root._collectLocateOutput();
+            }
+        }
+        onExited: code => {
+            root._locateExit = code;
+            root._collectLocateOutput();
         }
     }
 

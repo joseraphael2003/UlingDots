@@ -234,7 +234,7 @@ Scope {
                 ? root.compactPillWidth
                 : Math.min(root.availableRightWidth, pillRow.implicitWidth + root.pillPadLeft + root.pillPadRight)
             radius: Theme.radius.outer ?? 20
-            color: expandedOrHover ? Theme.color.tile : Theme.color.surfaceShell
+            color: expandedOrHover ? Theme.color.tile : Theme.color.panelShell
             border.width: Theme.hairlineWidth
             border.color: expandedOrHover ? Theme.color.hairlineFocus : Theme.color.hairline
             clip: true
@@ -342,24 +342,28 @@ Scope {
                         maskEnabled: true
                         maskSource: pillArtMask
                     }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: Theme.mode === "light"
+                        radius: Theme.radius.tile ?? 12
+                        color: "transparent"
+                        border.width: Theme.hairlineWidth
+                        border.color: Theme.color.hairline
+                    }
                 }
 
-                // 9x5 live Dot EQ
-                DotGrid {
+                // 9x5 live EQ
+                Equalizer {
                     visible: !root.pillCompact
                     cols: 9
                     rows: 5
                     pitch: Theme.dots.specs?.bar?.pitch ?? 4
                     dotSize: Theme.dots.specs?.bar?.size ?? 2
-                    round: false
-                    revision: Media.eqPhase + (Media.isPlaying ? 100 : 0)
-                    lit: (x, y) => {
-                        const h = root.eqHeight(x, Media.eqPhase, Media.isPlaying);
-                        const thr = 5 - h;
-                        if (y === thr)
-                            return 2;
-                        return y > thr ? 1 : 0;
-                    }
+                    playing: Media.isPlaying
+                    phase: Media.eqPhase
+                    tip: true
+                    heightFn: root.eqHeight
                 }
 
                 // Title & artist · time
@@ -460,27 +464,20 @@ Scope {
                 }
             }
 
-            // Bottom progress dot line across pill
-            DotGrid {
+            // Bottom progress line across pill
+            Meter {
                 visible: !root.pillCompact && Media.lengthSec > 0
                 anchors {
                     bottom: parent.bottom
                     bottomMargin: root.pillProgressBottomMargin
                     horizontalCenter: parent.horizontalCenter
                 }
-                readonly property int totalCols: Math.max(20, Math.floor((pill.width - root.pillProgressInsetX * 2 - 2) / (Theme.dots.specs?.bar?.pitch ?? 4)) + 1)
-                readonly property int litCols: Math.max(0, Math.min(totalCols, Math.round(Media.progress * totalCols)))
-                cols: totalCols
+                width: Math.max(20 * (Theme.dots.specs?.bar?.pitch ?? 4), pill.width - root.pillProgressInsetX * 2)
                 rows: 1
                 pitch: Theme.dots.specs?.bar?.pitch ?? 4
                 dotSize: Theme.dots.specs?.bar?.size ?? 2
-                round: false
-                revision: litCols + totalCols * 1000
-                lit: (x, y) => {
-                    if (x >= litCols)
-                        return 0;
-                    return x === litCols - 1 ? 2 : 1;
-                }
+                tip: true
+                value: Math.max(0, Math.min(1, Media.progress))
             }
         }
     }
@@ -544,7 +541,7 @@ Scope {
                 width: root.popupWidth
                 height: popupLoader.item ? Math.ceil(popupLoader.item.desiredHeight) : 1
                 radius: Theme.radius.outer ?? 20
-                color: Theme.color.surface
+                color: Theme.color.panel
                 border.width: Theme.hairlineWidth
                 border.color: Theme.color.hairline
                 clip: true
@@ -698,6 +695,15 @@ Scope {
                         maskEnabled: true
                         maskSource: popArtMask
                     }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: Theme.mode === "light"
+                        radius: Theme.radius.tile ?? 12
+                        color: "transparent"
+                        border.width: Theme.hairlineWidth
+                        border.color: Theme.color.hairline
+                    }
                 }
 
                 ColumnLayout {
@@ -740,20 +746,15 @@ Scope {
                         Layout.topMargin: 6
                         spacing: 10
 
-                        DotGrid {
+                        Equalizer {
                             cols: 9
                             rows: 5
                             pitch: Theme.dots.specs?.bar?.pitch ?? 4
                             dotSize: Theme.dots.specs?.bar?.size ?? 2
-                            round: false
-                            revision: Media.eqPhase + (Media.isPlaying ? 100 : 0)
-                            lit: (x, y) => {
-                                const h = root.eqHeight(x, Media.eqPhase, Media.isPlaying);
-                                const thr = 5 - h;
-                                if (y === thr)
-                                    return 2;
-                                return y > thr ? 1 : 0;
-                            }
+                            playing: Media.isPlaying
+                            phase: Media.eqPhase
+                            tip: true
+                            heightFn: root.eqHeight
                         }
 
                         Text {
@@ -775,7 +776,7 @@ Scope {
                 Layout.fillWidth: true
                 spacing: 6
 
-                DotSlider {
+                ValueSlider {
                     Layout.fillWidth: true
                     rows: Theme.component.controlCenter?.sliderRowsSecondary ?? 2
                     value: Media.progress
@@ -879,7 +880,7 @@ Scope {
                     radius: root.playBtnSize / 2
                     opacity: Media.canTogglePlaying ? 1.0 : 0.45
                     color: (hovered && Media.canTogglePlaying)
-                        ? Qt.lighter(Theme.color.accent, 1.1)
+                        ? Theme.color.accentHover
                         : Theme.color.accent
 
                     Behavior on color {

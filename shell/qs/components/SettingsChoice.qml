@@ -101,14 +101,15 @@ Basic.ComboBox {
         text: root.displayText
         textFormat: Text.PlainText
         font: root.font
-        color: root.enabled ? Theme.color.text : Theme.color.textMuted
+        color: !root.enabled ? Theme.color.textMuted
+            : (root.currentIndex < 0 ? Theme.color.textSecondary : Theme.color.text)
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
 
     background: Rectangle {
         radius: Theme.radius.control ?? 8
-        color: root.down ? Theme.color.hover : (root.hovered ? Theme.color.tile : Theme.color.well)
+        color: root.hovered || root.down ? Theme.color.hover : Theme.color.well
         border.width: Theme.hairlineWidth
         border.color: root.activeFocus || root.popup.visible ? Theme.color.accent
             : (root.hovered ? Theme.color.hairlineFocus : Theme.color.hairline)

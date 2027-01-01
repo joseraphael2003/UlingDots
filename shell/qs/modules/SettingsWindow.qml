@@ -160,6 +160,7 @@ Scope {
 
             property int selectedIndex: 0
             property bool leavePromptVisible: false
+            onLeavePromptVisibleChanged: leavePromptVisible ? leaveDialog.open() : leaveDialog.close()
             property var dirtyOwner: null
             property var discardDraft: null
             property string requestedLeave: ""
@@ -172,12 +173,13 @@ Scope {
                 { id: "keyboard", group: 1, name: "Keyboard", icon: "keyboard", note: "Adjust keyboard layouts and repeat behaviour.", keywords: "input repeat rate delay shortcut layout", aliases: ["input"], view: keyboardPage },
                 { id: "pointer", group: 1, name: "Mouse & touchpad", icon: "mouse", note: "Adjust pointer devices, scrolling and touchpad behaviour.", keywords: "input mouse sensitivity wireless natural scroll touchpad tap click", aliases: [], view: pointerPage },
                 { id: "shortcuts", group: 1, name: "Shortcuts", icon: "keyboard_keys", note: "Rebind, unbind or reset desktop shortcuts.", keywords: "keybinds hotkeys keys rebind unbind reset", aliases: [], view: shortcutsPage },
-                { id: "appearance", group: 2, name: "Appearance", icon: "contrast", note: "Choose the desktop accent colour and review chrome and type.", keywords: "theme dark accent colour color preset blue cyan white rose title bar hyprbars typography font", aliases: [], view: appearancePage },
+                { id: "appearance", group: 2, name: "Appearance", icon: "contrast", note: "Choose colours, visual style, fonts and icons.", keywords: "theme scheme dark light slate gray grey paper glass accent colour color custom style dots segmented level typography font icons symbols", aliases: [], view: appearancePage },
                 { id: "wallpaper", group: 2, name: "Wallpaper", icon: "wallpaper", note: "Use one wallpaper everywhere or pick an image per display.", keywords: "background image picture screen monitor per-screen", aliases: [], view: wallpaperPage },
-                { id: "panels", group: 2, name: "Panels & dock", icon: "toolbar", note: "Choose which top islands and dock appear on each screen.", keywords: "top islands left stats ai usage centre right dock media pill order screen", aliases: ["islands", "top islands", "dock", "bar"], view: panelsPage },
+                { id: "panels", group: 2, name: "Panels & dock", icon: "toolbar", note: "Arrange the top islands and their items, and choose where the dock appears.", keywords: "top islands bar left centre right order screen drag hide undo launcher active app cpu gpu ram network ai usage clock date weather wifi bluetooth volume battery tray notifications dock media pill", aliases: ["islands", "top islands", "dock", "bar"], view: panelsPage },
+                { id: "workspaces", group: 2, name: "Workspaces", icon: "view_carousel", note: "Turn workspaces on or off and choose where apps open.", keywords: "virtual desktops indicator app rules window class", aliases: [], view: workspacesPage },
                 { id: "widgets", group: 2, name: "Widgets", icon: "widgets", note: "Add, resize and arrange desktop widgets on each screen.", keywords: "desktop widgets edit layout clock weather agenda media focus ai usage system monitor sysmonitor", aliases: [], view: widgetsPage },
                 { id: "notifications", group: 2, name: "Notifications", icon: "notifications", note: "Choose how notifications appear.", keywords: "quiet schedule apps banners history sound critical", aliases: [], view: notificationsPage },
-                { id: "accessibility", group: 2, name: "Accessibility", icon: "accessibility_new", note: "Adjust text size, motion and cursor preferences.", keywords: "text scale reduced motion cursor", aliases: [], view: accessibilityPage },
+                { id: "accessibility", group: 2, name: "Accessibility", icon: "accessibility_new", note: "Adjust text size, motion and cursor preferences.", keywords: "text scale reduced motion contrast cursor", aliases: [], view: accessibilityPage },
                 { id: "defaultapps", group: 3, name: "Default apps", icon: "open_in_new", note: "Choose the applications used for common tasks.", keywords: "browser files terminal mail pdf images video audio", aliases: [], view: defaultAppsPage },
                 { id: "calendar", group: 3, name: "Calendar", icon: "calendar_today", note: "Choose which calendars appear and when they refresh.", keywords: "events sources category colour color class school holiday personal due refresh interval", aliases: [], view: calendarPage },
                 { id: "weather", group: 3, name: "Weather", icon: "partly_cloudy_day", note: "Set the location used for your forecast.", keywords: "city latitude longitude region open-meteo forecast refresh", aliases: [], view: weatherPage },
@@ -410,7 +412,7 @@ Scope {
                                 text: window.selectedPage.name
                                 textFormat: Text.PlainText
                                 color: Theme.color.text
-                                font.family: Theme.font.ui
+                                font.family: Theme.font.hero
                                 font.pixelSize: titleSize
                                 font.weight: Font.Medium
                                 font.letterSpacing: titleSize * (Theme.tracking.tight ?? -0.02)
@@ -444,19 +446,38 @@ Scope {
                 parent: window.contentItem
                 anchors.centerIn: parent
                 modal: true
-                visible: window.leavePromptVisible
-                title: "Unsaved changes"
-                standardButtons: Controls.Dialog.NoButton
-                ColumnLayout {
-                    Controls.Label { text: "Discard changes to this page?" }
+                padding: root.metrics.sidebarPadY ?? 16
+                background: Rectangle {
+                    radius: Theme.radius.panel ?? 14
+                    color: Theme.t.color?.tile ?? "transparent"
+                    border.width: Theme.hairlineWidth
+                    border.color: Theme.color.hairlineFocus
+                }
+                onOpened: keepEditing.forceActiveFocus()
+                onClosed: window.leavePromptVisible = false // also by Escape or a click outside
+                contentItem: ColumnLayout {
+                    spacing: root.metrics.sidebarPadY ?? 16
+
+                    Text {
+                        text: "Leave without saving your changes?"
+                        textFormat: Text.PlainText
+                        color: Theme.color.text
+                        font.family: Theme.font.ui
+                        font.pixelSize: Theme.fontSizes.ui.body ?? 13
+                    }
+
                     RowLayout {
                         Layout.alignment: Qt.AlignRight
-                        Controls.Button {
-                            text: "Cancel"
+                        spacing: root.metrics.controlGap ?? 8
+
+                        SettingsAction {
+                            id: keepEditing
+                            text: "Keep editing"
                             onClicked: window.leavePromptVisible = false
                         }
-                        Controls.Button {
+                        SettingsAction {
                             text: "Discard"
+                            danger: true
                             onClicked: window.discardAndLeave()
                         }
                     }
@@ -469,8 +490,9 @@ Scope {
             Component { id: defaultAppsPage; SettingsDefaultAppsPage {} }
             Component { id: accessibilityPage; SettingsAccessibilityPage {} }
             Component { id: panelsPage; SettingsPanelsPage {} }
+            Component { id: workspacesPage; SettingsWorkspacesPage {} }
             Component { id: widgetsPage; SettingsWidgetsPage {} }
-            Component { id: appearancePage; SettingsAppearancePage {} }
+            Component { id: appearancePage; SettingsAppearancePage { guard: window } }
             Component { id: wallpaperPage; SettingsWallpaperPage {
                 pickerRunning: picker.running
                 onChooseImage: screenName => root.chooseWallpaper(screenName)

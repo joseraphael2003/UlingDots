@@ -130,7 +130,7 @@ Rectangle {
 
             // Corner workspace / minimized badge (top-left)
             Rectangle {
-                visible: root.minimized || (root.windowData?.workspaceId ?? 0) > 0 || (root.windowData?.workspaceName ?? "").length > 0
+                visible: root.minimized || (Settings.workspacesEnabled && ((root.windowData?.workspaceId ?? 0) > 0 || (root.windowData?.workspaceName ?? "").length > 0))
                 anchors {
                     top: parent.top
                     left: parent.left

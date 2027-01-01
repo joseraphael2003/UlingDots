@@ -31,8 +31,14 @@ ROWS = H // PITCH  # 90
 BG = np.array([0, 0, 0], dtype=np.float32)               # color.well (#000000)
 ACCENT = np.array([0x2F, 0x6A, 0xFF], dtype=np.float32)  # color.accent (#2F6AFF)
 
+# Light companion: warm neutral daylight background for Light and Paper, same coal lump,
+# Light's blue (#1D56E8) embers.
+BG_LIGHT = np.array([232, 228, 219], dtype=np.float32)              # warm neutral light
+ACCENT_LIGHT = np.array([0x1D, 0x56, 0xE8], dtype=np.float32)       # Light accent blue
+
 SEED = 42
 OUT_PATH = Path(__file__).parent / "uling-dots.png"
+OUT_LIGHT_PATH = Path(__file__).parent / "uling-dots-light.png"
 
 
 def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
@@ -152,10 +158,10 @@ def polyline_distance(
     return best
 
 
-def render_dot_field(radii: np.ndarray, colors: np.ndarray) -> Image.Image:
+def render_dot_field(radii: np.ndarray, colors: np.ndarray, bg: np.ndarray = BG) -> Image.Image:
     """Render ROWS x COLS dots onto W x H with analytical 1 px AA."""
     img = np.empty((H, W, 3), dtype=np.float32)
-    img[:, :] = BG
+    img[:, :] = bg
 
     # Tile-centered coordinates stay aligned under 1/2 (1080p) and 2/3 (1440p) scaling
     py, px = np.mgrid[0:PITCH, 0:PITCH].astype(np.float32)
@@ -172,13 +178,13 @@ def render_dot_field(radii: np.ndarray, colors: np.ndarray) -> Image.Image:
             alpha = np.clip(rad + 0.5 - dist, 0.0, 1.0)[..., None]
             x0 = c * PITCH
             img[y0 : y0 + PITCH, x0 : x0 + PITCH] = (
-                BG * (1.0 - alpha) + col * alpha
+                bg * (1.0 - alpha) + col * alpha
             )
 
     return Image.fromarray(np.clip(np.round(img), 0, 255).astype(np.uint8), mode="RGB")
 
 
-def build_wallpaper() -> Image.Image:
+def build_wallpaper(light: bool = False) -> Image.Image:
     rs, cs = np.mgrid[0:ROWS, 0:COLS].astype(np.float32)
     gx = (cs + 0.5) / COLS
     gy = (rs + 0.5) / ROWS
@@ -269,32 +275,11 @@ def build_wallpaper() -> Image.Image:
 
     # Quiet uniform ambient dot grid across the whole canvas
     base_rad = np.full((ROWS, COLS), 1.05, dtype=np.float32)
-    base_bri = np.full((ROWS, COLS), 21.0, dtype=np.float32)
-
     radii = base_rad.copy()
-    lum = base_bri.copy()
 
     # Inside the lump: solid, crisp charcoal dots with clear 3D facet step
     lump_rad = 3.2 + 5.0 * np.power(lump_strength, 0.92)
-    lump_lum = 44.0 + 178.0 * np.power(lump_strength, 1.04)
-
     radii = np.where(inside, np.clip(lump_rad, 3.0, 8.1), radii)
-    lum = np.where(inside, np.clip(lump_lum, 44.0, 224.0), lum)
-
-    # Cool mineral charcoal grey (no purple, no orange filler)
-    colors = np.stack([lum * 0.978, lum * 0.989, lum], axis=-1)
-
-    # Small cluster of 8 accent-blue (#2F6AFF) dots nestled inside the fissure core
-    hot_candidates = np.where(inside, dist_hot, 1e9).ravel()
-    cluster_indices = np.argsort(hot_candidates)[:8]
-    for rank, flat_idx in enumerate(cluster_indices):
-        br, bc = divmod(int(flat_idx), COLS)
-        if rank < 4:
-            radii[br, bc] = 7.6 - rank * 0.25
-            colors[br, bc] = ACCENT
-        else:
-            radii[br, bc] = 6.3 - (rank - 4) * 0.25
-            colors[br, bc] = ACCENT * (0.88 - (rank - 4) * 0.06)
 
     # A few loose small charcoal crumbs resting near the lower-right base
     crumbs = [
@@ -307,12 +292,48 @@ def build_wallpaper() -> Image.Image:
         (109, 27, 2.2, 72.0),
         (112, 30, 1.8, 56.0),
     ]
+
+    if light:
+        # Warm light background: ambient dots are a quiet shade darker, the charcoal lump
+        # is dark with lighter lit facets, and the embers use Light's blue.
+        base = np.array([219.0, 215.0, 207.0], dtype=np.float32)
+        colors = np.broadcast_to(base, (ROWS, COLS, 3)).copy()
+        lump_lum = 24.0 + 125.0 * np.power(lump_strength, 1.04)
+        lump_lum = np.where(inside, np.clip(lump_lum, 24.0, 150.0), 0.0)
+        colors = np.where(inside[..., None], np.stack(
+            [lump_lum * 0.965, lump_lum * 0.98, lump_lum], axis=-1), colors)
+        accent = ACCENT_LIGHT
+    else:
+        base_bri = np.full((ROWS, COLS), 21.0, dtype=np.float32)
+        lum = base_bri.copy()
+        lump_lum = 44.0 + 178.0 * np.power(lump_strength, 1.04)
+        lum = np.where(inside, np.clip(lump_lum, 44.0, 224.0), lum)
+        # Cool mineral charcoal grey (no purple, no orange filler)
+        colors = np.stack([lum * 0.978, lum * 0.989, lum], axis=-1)
+        accent = ACCENT
+
+    # Small cluster of 8 accent dots nestled inside the fissure core
+    hot_candidates = np.where(inside, dist_hot, 1e9).ravel()
+    cluster_indices = np.argsort(hot_candidates)[:8]
+    for rank, flat_idx in enumerate(cluster_indices):
+        br, bc = divmod(int(flat_idx), COLS)
+        if rank < 4:
+            radii[br, bc] = 7.6 - rank * 0.25
+            colors[br, bc] = accent
+        else:
+            radii[br, bc] = 6.3 - (rank - 4) * 0.25
+            colors[br, bc] = accent * (0.88 - (rank - 4) * 0.06)
+
     for cc, rr, crad, clum in crumbs:
         if 0 <= rr < ROWS and 0 <= cc < COLS and not inside[rr, cc]:
             radii[rr, cc] = crad
-            colors[rr, cc] = np.array([clum * 0.978, clum * 0.989, clum], dtype=np.float32)
+            if light:
+                value = 176.0 - clum * 0.72
+                colors[rr, cc] = np.array([value * 0.975, value * 0.985, value], dtype=np.float32)
+            else:
+                colors[rr, cc] = np.array([clum * 0.978, clum * 0.989, clum], dtype=np.float32)
 
-    return render_dot_field(radii, colors)
+    return render_dot_field(radii, colors, bg=BG_LIGHT if light else BG)
 
 
 def main() -> None:
@@ -320,6 +341,10 @@ def main() -> None:
     img.save(OUT_PATH, format="PNG", optimize=True)
     size_kb = OUT_PATH.stat().st_size / 1024
     print(f"Wrote {OUT_PATH} ({img.width}x{img.height}, {size_kb:.1f} KB)")
+    light = build_wallpaper(light=True)
+    light.save(OUT_LIGHT_PATH, format="PNG", optimize=True)
+    light_kb = OUT_LIGHT_PATH.stat().st_size / 1024
+    print(f"Wrote {OUT_LIGHT_PATH} ({light.width}x{light.height}, {light_kb:.1f} KB)")
 
 
 if __name__ == "__main__":

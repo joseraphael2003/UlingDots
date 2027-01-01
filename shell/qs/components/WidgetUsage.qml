@@ -5,27 +5,43 @@ import qs.services
 import qs.modules
 
 // Desktop AI Usage widget (2x1).
-// Shows Claude, Codex and Antigravity 5h and 7d percent left with stale/loading states.
-// Click opens AiUsagePopup on the current screen; right-click passes through.
-Rectangle {
+// Shows up to 3 services from AiUsage (real names, window labels, balances, resets).
+// Click opens AiUsagePopup, or Settings -> AI usage when no tools are installed.
+WidgetCard {
     id: root
 
     property string size: "2x1"
     property bool live: false
 
+    readonly property bool compact: Theme.textScale >= 1.2
     readonly property var tok: Theme.component.desktopWidgets ?? ({})
     readonly property real pad: tok.pad ?? 14
     readonly property real innerGap: tok.innerGap ?? 8
     readonly property real tightGap: tok.tightGap ?? 4
     readonly property real iconSize: tok.usageIconSize ?? 14
-    readonly property int meterRows: tok.usageMeterRows ?? 2
-    readonly property real valueWidth: tok.usageValueWidth ?? 34
-    readonly property real tagWidth: tok.usageTagWidth ?? 16
+    readonly property int meterRows: tok.usageMeterRows ?? 3
+    readonly property real pctColWidth: Math.max(compact ? (tok.usagePctColCompact ?? 36) : (tok.usagePctCol ?? 30),
+        _widest(entry => _valText(AiUsage.lowest(entry, 0))))
+    readonly property real resetColWidth: _widest(entry => _resetText(AiUsage.lowest(entry, 0)))
+    readonly property real d7ColWidth: _widest(entry => _secondText(AiUsage.lowest(entry, 1)))
 
-    // Three rows fit; the popup lists every service.
+    function _widest(textOf) {
+        colMetrics.font; // measured again when the font or text size changes
+        return Math.ceil(serviceRows.reduce((w, entry) => Math.max(w, colMetrics.advanceWidth(textOf(entry) || "")), 0));
+    }
+
+    FontMetrics {
+        id: colMetrics
+        font.family: Theme.font.mono
+        font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+        font.features: ({ "tnum": 1 })
+    }
+
+    // Three rows fit in 2x1; the popup lists every service.
     readonly property var serviceRows: AiUsage.services.slice(0, 3)
     readonly property bool anyFresh: AiUsage.services.some(s => s.fresh)
     readonly property bool isStale: !anyFresh && AiUsage.services.some(s => s.fetched)
+    readonly property bool isUnavailable: AiUsage.available && !anyFresh && !isStale && !AiUsage.busy
     readonly property string stateLabel: {
         if (isStale)
             return "STALE";
@@ -40,9 +56,9 @@ Rectangle {
         if (!metric)
             return Theme.color.textMuted;
         if (metric.status === "crit")
-            return Theme.color.error;
+            return Theme.color.errorText;
         if (metric.status === "warn")
-            return Theme.color.warning;
+            return Theme.color.warningText;
         return Theme.color.text;
     }
 
@@ -55,23 +71,27 @@ Rectangle {
         return (warn ? "!" : "") + metric.leftPct + "%";
     }
 
-    radius: Theme.radius.outer ?? 20
-    color: Theme.color.surface
-    border.width: Theme.hairlineWidth
-    border.color: Theme.color.hairline
-
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (!AiUsage.available)
-                ShellRegistry.settingsWindow?.openPage("usage");
-            else
-                ShellRegistry.toggleFromIsland("aiUsagePopup", root.Window.window?.screen ?? null);
-        }
+    function _resetText(metric) {
+        if (!metric || !metric.resetsAtMs || metric.resetsAtMs <= 0)
+            return "";
+        return AiUsage.resetLabel(metric.resetsAtMs) || "";
     }
 
+    function _secondText(metric) {
+        if (!metric)
+            return "";
+        const label = metric.label ? metric.label + " " : "";
+        return label + root._valText(metric);
+    }
+
+    onClicked: {
+        if (!AiUsage.available)
+            ShellRegistry.settingsWindow?.openPage("usage");
+        else
+            ShellRegistry.toggleFromIsland("aiUsagePopup", root.Window.window?.screen ?? null);
+    }
+
+    // Empty state: no AI tools installed
     ColumnLayout {
         visible: !AiUsage.available
         anchors {
@@ -92,7 +112,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            elide: Text.ElideRight
             text: "AI usage tools not found"
             textFormat: Text.PlainText
             color: Theme.color.text
@@ -116,46 +136,61 @@ Rectangle {
         Item { Layout.fillHeight: true }
     }
 
+    // Unavailable state: single line + Refresh action
     ColumnLayout {
-        visible: AiUsage.available
+        visible: root.isUnavailable
         anchors {
             fill: parent
             margins: root.pad
         }
         spacing: root.innerGap
 
-        RowLayout {
+        WidgetHeader {
+            title: "AI USAGE"
+        }
+
+        Item { Layout.fillHeight: true }
+
+        Text {
             Layout.fillWidth: true
-            spacing: root.tightGap
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: "Usage data unavailable"
+            textFormat: Text.PlainText
+            color: Theme.color.textSecondary
+            font.family: Theme.font.ui
+            font.pixelSize: Theme.fontSizes.ui.menu ?? 12
+            renderType: Text.NativeRendering
+        }
 
-            Text {
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: "AI USAGE"
-                textFormat: Text.PlainText
-                color: Theme.color.textMuted
-                font.family: Theme.font.mono
-                font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                renderType: Text.NativeRendering
-            }
+        PillButton {
+            Layout.alignment: Qt.AlignHCenter
+            buttonHeight: root.tok.focusBtnHeight ?? 24
+            iconName: "refresh"
+            text: "Refresh"
+            variant: "default"
+            onClicked: AiUsage.refreshNow()
+        }
 
-            Icon {
-                visible: root.isStale
-                name: "warning"
-                size: root.tok.smallIconSize ?? 14
-                color: Theme.color.warning
-            }
+        Item { Layout.fillHeight: true }
+    }
 
-            Text {
-                text: root.stateLabel
-                textFormat: Text.PlainText
-                color: root.isStale ? Theme.color.warning : Theme.color.textSecondary
-                font.family: Theme.font.mono
-                font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                renderType: Text.NativeRendering
-            }
+    // Data / Loading / Stale state
+    ColumnLayout {
+        visible: AiUsage.available && !root.isUnavailable
+        anchors {
+            fill: parent
+            margins: root.pad
+        }
+        spacing: root.innerGap
+
+        WidgetHeader {
+            Layout.alignment: Qt.AlignTop
+            title: "AI USAGE"
+            meta: root.stateLabel
+            metaColor: root.isStale ? Theme.color.warningText : Theme.color.textMuted
+            statusIcon: root.isStale ? "warning" : ""
+            statusColor: Theme.color.warning
         }
 
         ColumnLayout {
@@ -171,10 +206,13 @@ Rectangle {
                     required property var modelData
                     readonly property var first: AiUsage.lowest(modelData, 0)
                     readonly property var second: AiUsage.lowest(modelData, 1)
+                    readonly property bool isBalance: !!(first && first.value)
+                    readonly property string resetStr: root._resetText(first)
+                    readonly property string secondStr: root._secondText(second)
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: root.tightGap
+                    spacing: 6
 
                     BrandIcon {
                         Layout.alignment: Qt.AlignVCenter
@@ -183,33 +221,34 @@ Rectangle {
                         color: row.modelData.color
                     }
 
-                    // Shortest window
+                    // Plain balance or label when no meter applies
                     Text {
-                        Layout.preferredWidth: Math.max(root.tagWidth, implicitWidth)
-                        text: row.first?.label ?? ""
+                        visible: row.isBalance
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: row.modelData.name || ""
                         textFormat: Text.PlainText
-                        color: Theme.color.textMuted
-                        font.family: Theme.font.mono
-                        font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                        color: Theme.color.textSecondary
+                        font.family: Theme.font.ui
+                        font.pixelSize: Theme.fontSizes.ui.caption ?? 11
                         renderType: Text.NativeRendering
                     }
 
-                    DotGrid {
+                    Meter {
+                        visible: !row.isBalance
                         Layout.fillWidth: true
                         Layout.preferredWidth: 0
                         implicitWidth: 0
-                        cols: Math.max(1, Math.floor(width / pitch))
                         rows: root.meterRows
                         pitch: Theme.dots.specs?.bar?.pitch ?? 4
                         dotSize: Theme.dots.specs?.bar?.size ?? 2
-                        round: false
-                        accentColor: row.modelData.color
-                        revision: Math.max(0, Math.round((row.first?.leftPct ?? -1) * cols / 100))
-                        lit: (x, y) => x < revision ? 1 : 0
+                        fillColor: row.modelData.color
+                        hasData: (row.first?.leftPct ?? -1) >= 0
+                        value: Math.max(0, Math.min(1, (row.first?.leftPct ?? 0) / 100))
                     }
 
                     Text {
-                        Layout.preferredWidth: Math.max(root.valueWidth, implicitWidth)
+                        Layout.preferredWidth: root.pctColWidth
                         horizontalAlignment: Text.AlignRight
                         text: root._valText(row.first)
                         textFormat: Text.PlainText
@@ -217,44 +256,38 @@ Rectangle {
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                         font.features: ({ "tnum": 1 })
+                        lineHeight: 1.0
                         renderType: Text.NativeRendering
                     }
 
-                    // Next window
                     Text {
-                        Layout.leftMargin: root.tightGap
-                        Layout.preferredWidth: Math.max(root.tagWidth, implicitWidth)
-                        text: row.second?.label ?? ""
+                        visible: root.resetColWidth > 0
+                        Layout.preferredWidth: root.resetColWidth
+                        Layout.rightMargin: 4
+                        horizontalAlignment: Text.AlignRight
+                        text: row.resetStr
                         textFormat: Text.PlainText
                         color: Theme.color.textMuted
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                        font.features: ({ "tnum": 1 })
+                        lineHeight: 1.0
                         renderType: Text.NativeRendering
                     }
 
-                    DotGrid {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 0
-                        implicitWidth: 0
-                        cols: Math.max(1, Math.floor(width / pitch))
-                        rows: root.meterRows
-                        pitch: Theme.dots.specs?.bar?.pitch ?? 4
-                        dotSize: Theme.dots.specs?.bar?.size ?? 2
-                        round: false
-                        accentColor: row.modelData.color
-                        revision: Math.max(0, Math.round((row.second?.leftPct ?? -1) * cols / 100))
-                        lit: (x, y) => x < revision ? 1 : 0
-                    }
-
                     Text {
-                        Layout.preferredWidth: Math.max(root.valueWidth, implicitWidth)
+                        visible: root.d7ColWidth > 0
+                        Layout.preferredWidth: root.d7ColWidth
                         horizontalAlignment: Text.AlignRight
-                        text: root._valText(row.second)
+                        text: row.secondStr
                         textFormat: Text.PlainText
-                        color: root._valColor(row.second)
+                        color: row.second && (row.second.status === "warn" || row.second.status === "crit")
+                            ? root._valColor(row.second)
+                            : Theme.color.textSecondary
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                         font.features: ({ "tnum": 1 })
+                        lineHeight: 1.0
                         renderType: Text.NativeRendering
                     }
                 }

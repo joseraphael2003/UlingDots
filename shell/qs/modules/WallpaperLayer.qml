@@ -60,9 +60,20 @@ PanelWindow {
     }
 
     // Keep Awake (Control Center): blocks idle dim / lock / screen off for the whole session.
+    // Hyprland only counts an inhibitor whose surface is visible when it is created, and does not
+    // look again once the layer has faded in, so it waits for that.
     IdleInhibitor {
         window: root
-        enabled: Power.keepAwake
+        enabled: Power.keepAwake && settled.done
+    }
+
+    Timer {
+        id: settled
+        property bool done: false
+        interval: 2000
+        running: root.backingWindowVisible
+        onRunningChanged: if (!root.backingWindowVisible) done = false
+        onTriggered: done = true
     }
 
     Layer { id: a }

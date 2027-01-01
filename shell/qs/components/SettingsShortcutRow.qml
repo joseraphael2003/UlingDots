@@ -11,6 +11,7 @@ SettingsRow {
     required property var effectiveTokens
     required property string defaultDisplay
     required property bool locked
+    property bool sleeping: false
     required property bool overridden
     required property bool unbound
     required property bool recording
@@ -22,7 +23,8 @@ SettingsRow {
     signal unbindClicked()
 
     label: description
-    note: locked ? "Locked"
+    note: sleeping ? "Off in Workspaces"
+        : locked ? "Locked"
         : unbound ? "Unbound · default " + defaultDisplay
         : overridden ? "Custom · default " + defaultDisplay : ""
 
@@ -44,18 +46,18 @@ SettingsRow {
         Layout.preferredHeight: root.metrics.shortcutCaptureHeight ?? 28
         Layout.preferredWidth: keys.implicitWidth + 2 * (root.metrics.shortcutCapturePadX ?? 8)
         radius: Theme.radius.control ?? 8
-        color: hovered && root.canEdit && !root.locked ? Theme.color.hover : root.locked ? "transparent" : Theme.color.well
+        color: hovered && root.canEdit && !root.locked && !root.sleeping ? Theme.color.hover : root.locked ? "transparent" : Theme.color.well
         border.width: root.locked ? 0 : Theme.hairlineWidth
-        border.color: root.recording ? Theme.color.accent : activeFocus || hovered ? Theme.color.hairlineFocus : Theme.color.hairline
-        opacity: root.canEdit || root.locked ? 1.0 : 0.45
+        border.color: root.recording ? Theme.color.accent : activeFocus || (hovered && root.canEdit && !root.sleeping) ? Theme.color.hairlineFocus : Theme.color.hairline
+        opacity: 1.0
 
-        activeFocusOnTab: root.canEdit && !root.locked
+        activeFocusOnTab: root.canEdit && !root.locked && !root.sleeping
         Accessible.role: Accessible.Button
-        Accessible.name: root.description + ", " + (root.recording ? "recording" : root.unbound ? "unbound" : root.effectiveTokens.join(" "))
-        Accessible.onPressAction: if (root.canEdit && !root.locked) root.toggleRecord()
-        Keys.onSpacePressed: if (root.canEdit && !root.locked && !root.recording && !event.isAutoRepeat) root.toggleRecord()
-        Keys.onReturnPressed: if (root.canEdit && !root.locked && !root.recording && !event.isAutoRepeat) root.toggleRecord()
-        Keys.onEnterPressed: if (root.canEdit && !root.locked && !root.recording && !event.isAutoRepeat) root.toggleRecord()
+        Accessible.name: root.description + ", " + (root.sleeping ? "off in Workspaces" : root.recording ? "recording" : root.unbound ? "unbound" : root.effectiveTokens.join(" "))
+        Accessible.onPressAction: if (root.canEdit && !root.locked && !root.sleeping) root.toggleRecord()
+        Keys.onSpacePressed: if (root.canEdit && !root.locked && !root.sleeping && !root.recording && !event.isAutoRepeat) root.toggleRecord()
+        Keys.onReturnPressed: if (root.canEdit && !root.locked && !root.sleeping && !root.recording && !event.isAutoRepeat) root.toggleRecord()
+        Keys.onEnterPressed: if (root.canEdit && !root.locked && !root.sleeping && !root.recording && !event.isAutoRepeat) root.toggleRecord()
 
         RowLayout {
             id: keys
@@ -83,7 +85,7 @@ SettingsRow {
         MouseArea {
             id: mouse
             anchors.fill: parent
-            enabled: root.canEdit && !root.locked
+            enabled: root.canEdit && !root.locked && !root.sleeping
             hoverEnabled: true
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: root.toggleRecord()
@@ -98,7 +100,7 @@ SettingsRow {
     }
 
     SettingsAction {
-        visible: !root.locked && !root.recording && root.overridden
+        visible: !root.locked && !root.sleeping && !root.recording && root.overridden
         text: "Reset"
         variant: "ghost"
         enabled: root.canEdit
@@ -106,7 +108,7 @@ SettingsRow {
     }
 
     SettingsAction {
-        visible: !root.locked && !root.recording && !root.unbound
+        visible: !root.locked && !root.sleeping && !root.recording && !root.unbound
         text: "Unbind"
         variant: "ghost"
         enabled: root.canEdit

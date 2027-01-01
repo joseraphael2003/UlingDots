@@ -71,6 +71,8 @@ PanelWindow {
 
     function resolveAppIcon(entry) {
         const icon = entry?.icon ?? "";
+        if (Windows.isSettingsIcon(entry?.id) || Windows.isSettingsIcon(icon))
+            return Windows.settingsGearSource();
         if (icon.startsWith("/"))
             return "file://" + icon;
         if (icon.length > 0)
@@ -357,7 +359,7 @@ PanelWindow {
             width: root.panelWidth
             height: mainCol.implicitHeight + root.panelPad * 2
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
 

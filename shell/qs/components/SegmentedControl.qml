@@ -13,10 +13,12 @@ Rectangle {
 
     signal selected(string id)
 
+    property bool _quietFocus: false // focus came from a click or from opening a popup: no ring until a key is used
     readonly property real pad: Theme.component.controlCenter?.segPad ?? 3
     readonly property real segH: Theme.component.controlCenter?.segHeight ?? 26
 
     function focusActive() {
+        _quietFocus = true;
         let fallback = null;
         for (let i = 0; i < segRepeater.count; ++i) {
             const item = segRepeater.itemAt(i);
@@ -76,14 +78,18 @@ Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: root.segH
                 radius: Theme.component.controlCenter?.segRadius ?? 6
-                opacity: segEnabled ? 1.0 : 0.4
+                opacity: 1.0
                 activeFocusOnTab: segEnabled
-                color: isActive
-                    ? Theme.color.accent
-                    : (hovered && segEnabled ? Theme.color.hover : "transparent")
-                border.width: segBtn.activeFocus ? Theme.hairlineWidth : 0
+                color: !segEnabled
+                    ? "transparent"
+                    : isActive
+                        ? Theme.color.accent
+                        : (hovered ? Theme.color.hover : "transparent")
+                border.width: (segBtn.activeFocus && !root._quietFocus) ? Theme.hairlineWidth : 0
                 border.color: segBtn.isActive ? Theme.color.text : Theme.color.accent
 
+                Keys.onTabPressed: event => { root._quietFocus = false; event.accepted = false; }
+                Keys.onBacktabPressed: event => { root._quietFocus = false; event.accepted = false; }
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.label ?? ""
                 Accessible.selected: isActive
@@ -91,27 +97,32 @@ Rectangle {
 
                 Keys.onLeftPressed: event => {
                     event.accepted = true;
+                    root._quietFocus = false;
                     root.moveFocus(segBtn.index, -1);
                 }
                 Keys.onRightPressed: event => {
                     event.accepted = true;
+                    root._quietFocus = false;
                     root.moveFocus(segBtn.index, 1);
                 }
                 Keys.onReturnPressed: event => {
                     if (!event.isAutoRepeat && segBtn.segEnabled) {
                         event.accepted = true;
+                        root._quietFocus = false;
                         root.selected(segBtn.modelData.id);
                     }
                 }
                 Keys.onEnterPressed: event => {
                     if (!event.isAutoRepeat && segBtn.segEnabled) {
                         event.accepted = true;
+                        root._quietFocus = false;
                         root.selected(segBtn.modelData.id);
                     }
                 }
                 Keys.onSpacePressed: event => {
                     if (!event.isAutoRepeat && segBtn.segEnabled) {
                         event.accepted = true;
+                        root._quietFocus = false;
                         root.selected(segBtn.modelData.id);
                     }
                 }
@@ -130,20 +141,22 @@ Rectangle {
                         visible: !!(segBtn.modelData.icon && segBtn.modelData.icon.length > 0)
                         name: segBtn.modelData.icon ?? ""
                         size: 14
-                        fill: segBtn.isActive ? 1 : 0
-                        color: segBtn.isActive ? Theme.color.textOnAccent : Theme.color.textSecondary
+                        fill: segBtn.isActive && segBtn.segEnabled ? 1 : 0
+                        color: !segBtn.segEnabled ? Theme.color.textMuted
+                            : segBtn.isActive ? Theme.color.textOnAccent : Theme.color.textSecondary
                     }
 
                     LedDot {
                         visible: segBtn.modelData.dot === true
-                        active: true
+                        active: segBtn.segEnabled
                         activeColor: segBtn.isActive ? Theme.color.textOnAccent : Theme.color.accent
                     }
 
                     Text {
                         text: segBtn.modelData.label ?? ""
                         textFormat: Text.PlainText
-                        color: segBtn.isActive ? Theme.color.textOnAccent : Theme.color.textSecondary
+                        color: !segBtn.segEnabled ? Theme.color.textMuted
+                            : segBtn.isActive ? Theme.color.textOnAccent : Theme.color.textSecondary
                         font.family: Theme.font.ui
                         font.pixelSize: Theme.fontSizes.ui.caption ?? 11
                         lineHeight: 1.0
@@ -158,6 +171,7 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: segBtn.segEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: {
+                        root._quietFocus = true;
                         segBtn.forceActiveFocus();
                         root.selected(segBtn.modelData.id);
                     }

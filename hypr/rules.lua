@@ -122,3 +122,30 @@ hl.window_rule({
     match  = { class = "^(org\\.kde\\.)?(spectacle|kcalc)$" }, -- XWayland Spectacle is plain "spectacle"
     center = true,
 })
+
+-- A raised window may stay above a fullscreen one, and Hyprland 0.57 keeps that permission when the
+-- fullscreen window is focused again: going back to a game left the other window in front of it.
+-- Lowering takes the permission away. The game's own windows and pinned ones stay.
+local function same_app(a, b)
+    if a.pid > 0 and b.pid > 0 then return a.pid == b.pid end
+    return a.class == b.class
+end
+
+local lowering = false
+hl.on("window.active", function(w)
+    if lowering or not w or not w.mapped or w.fullscreen ~= 2 or not w.workspace then return end
+    local above = {}
+    for _, o in ipairs(hl.get_windows()) do
+        if o.address ~= w.address and o.mapped and o.floating and not o.pinned and o.allowed_over_fullscreen
+            and o.workspace and o.workspace.id == w.workspace.id and not same_app(o, w) then
+            above[#above + 1] = { address = o.address, age = o.focus_history_id }
+        end
+    end
+    -- Newest first: each older one then goes below it, so their order stays.
+    table.sort(above, function(a, b) return a.age < b.age end)
+    lowering = true
+    for _, o in ipairs(above) do
+        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "bottom", window = "address:" .. o.address }))
+    end
+    lowering = false
+end)

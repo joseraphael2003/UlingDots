@@ -139,15 +139,14 @@ ColumnLayout {
                         }
                     }
 
-                    DotGrid {
+                    Meter {
                         visible: connRow.batPct >= 0
                         cols: 5
                         rows: 1
                         pitch: Theme.dots.specs?.bar?.pitch ?? 4
                         dotSize: Theme.dots.specs?.bar?.size ?? 2
-                        round: false
-                        revision: connRow.batDots
-                        lit: (x, y) => x < connRow.batDots ? 2 : 0
+                        fillColor: Theme.color.text
+                        value: connRow.batDots / 5
                     }
 
                     Text {
@@ -272,26 +271,14 @@ ColumnLayout {
                 renderType: Text.NativeRendering
             }
 
-            DotGrid {
+            ScanWave {
                 visible: BluetoothService.discovering
                 cols: 18
-                rows: 1
                 pitch: Theme.dots.specs?.bar?.pitch ?? 4
                 dotSize: Theme.dots.specs?.bar?.size ?? 2
-                round: false
-                revision: root.scanPhase
-                lit: (x, y) => {
-                    const d = Math.abs(x - root.scanPhase);
-                    if (d === 0)
-                        return 2;
-                    if (d === 1)
-                        return 1;
-                    if (d === 2)
-                        return Qt.rgba(Theme.color.text.r, Theme.color.text.g, Theme.color.text.b, root.scanMidAlpha);
-                    if (d === 3)
-                        return Qt.rgba(Theme.color.text.r, Theme.color.text.g, Theme.color.text.b, root.scanDimAlpha);
-                    return 0;
-                }
+                phase: root.scanPhase
+                midAlpha: root.scanMidAlpha
+                dimAlpha: root.scanDimAlpha
             }
 
             Item { Layout.fillWidth: true }

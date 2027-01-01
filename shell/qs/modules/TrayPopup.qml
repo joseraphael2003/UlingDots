@@ -161,7 +161,7 @@ PanelWindow {
             width: root.panelWidth
             height: contentLoader.item ? Math.ceil(contentLoader.item.desiredHeight) : 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true

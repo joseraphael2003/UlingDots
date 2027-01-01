@@ -409,19 +409,14 @@ ColumnLayout {
                 Accessible.name: "Microphone input level"
                 Accessible.description: `${Math.round(root.micPeak * 100)}%`
 
-                DotGrid {
+                Meter {
                     anchors.centerIn: parent
                     cols: root.meterCols
                     rows: root.metrics.sliderRows ?? 2
                     pitch: root.meterPitch
                     dotSize: root.meterDotSize
-                    round: false
-                    revision: root.micLitCols + root.meterCols * 1000
-                    lit: (x, y) => {
-                        if (x >= root.micLitCols)
-                            return 0;
-                        return x === root.micLitCols - 1 ? 2 : 1;
-                    }
+                    tip: true
+                    value: root.meterCols > 0 ? root.micLitCols / root.meterCols : 0
                 }
             }
 

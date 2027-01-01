@@ -224,7 +224,7 @@ PanelWindow {
                 ? Math.min(root.maxPanelHeight, Math.ceil(contentLoader.item.desiredHeight))
                 : 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
 
@@ -291,8 +291,8 @@ PanelWindow {
                             text: "Notifications"
                             textFormat: Text.PlainText
                             color: Theme.color.text
-                            font.family: Theme.font.ui
-                            font.pixelSize: Theme.fontSizes.ui.title ?? 15
+                            font.family: Theme.font.hero
+                            font.pixelSize: Theme.fontSizes.heading
                             lineHeight: 1.0
                             renderType: Text.NativeRendering
                         }
@@ -348,35 +348,23 @@ PanelWindow {
                         width: parent.width - 48
                         spacing: 14
 
-                        Rectangle {
+                        StatusGlyph {
                             Layout.alignment: Qt.AlignHCenter
                             readonly property real sz: Theme.component.notificationCenter?.emptyGlyphSize ?? 84
-                            width: sz
-                            height: sz
-                            radius: sz / 2
-                            color: Theme.color.well
-                            border.width: Theme.hairlineWidth
-                            border.color: Theme.color.divider
-
-                            DotGrid {
-                                anchors.centerIn: parent
-                                cols: Theme.dots.grids?.tile ?? 13
-                                rows: Theme.dots.grids?.tile ?? 13
-                                pitch: Theme.dots.specs?.osd?.pitch ?? 5
-                                dotSize: Theme.dots.specs?.osd?.size ?? 3
-                                circleMask: true
-                                round: true
-                                lit: (x, y) => {
-                                    const ch = root.quietPattern[y]?.[x] ?? ".";
-                                    if (ch === "@")
-                                        return 1;
-                                    if (ch === "#")
-                                        return 2;
-                                    if (ch === "+")
-                                        return Theme.color.textSecondary;
-                                    return 0;
-                                }
-                            }
+                            size: sz
+                            iconName: "notifications"
+                            iconColor: Theme.color.textMuted
+                            iconScale: 0.44
+                            pattern: root.quietPattern
+                            cols: Theme.dots.grids?.tile ?? 13
+                            rows: Theme.dots.grids?.tile ?? 13
+                            pitch: Theme.dots.specs?.osd?.pitch ?? 5
+                            dotSize: Theme.dots.specs?.osd?.size ?? 3
+                            circleMask: true
+                            round: true
+                            well: true
+                            wellRadius: sz / 2
+                            wellBorder: true
                         }
 
                         ColumnLayout {
@@ -534,14 +522,14 @@ PanelWindow {
                                             color: Theme.color.tile
                                             border.width: Theme.hairlineWidth
                                             border.color: isCritical
-                                                ? Theme.c(Theme.component.toast?.criticalBorder ?? "rgba(255,59,48,0.35)")
+                                                ? Theme.c(Theme.component.toast?.criticalBorder)
                                                 : (hovered ? Theme.color.hairlineFocus : Theme.color.hairline)
 
                                             Rectangle {
                                                 anchors.fill: parent
                                                 visible: itemCard.isCritical
                                                 radius: parent.radius
-                                                color: Theme.c(Theme.component.toast?.criticalFill ?? "rgba(255,59,48,0.08)")
+                                                color: Theme.c(Theme.component.toast?.criticalFill)
                                             }
 
                                             HoverHandler {
@@ -675,24 +663,16 @@ PanelWindow {
                                                             Layout.fillWidth: true
                                                             implicitHeight: ncProgGrid.implicitHeight + 4
 
-                                                            DotGrid {
+                                                            Meter {
                                                                 id: ncProgGrid
                                                                 anchors.verticalCenter: parent.verticalCenter
                                                                 anchors.left: parent.left
-                                                                readonly property real p: Theme.dots.specs?.bar?.pitch ?? 4
-                                                                readonly property real s: Theme.dots.specs?.bar?.size ?? 2
-                                                                readonly property int litCols: Math.round((itemCard.progressPct / 100) * cols)
-                                                                cols: Math.max(12, Math.floor((Math.max(48, ncProgTrack.width) - s) / p) + 1)
+                                                                width: Math.max(48, ncProgTrack.width)
                                                                 rows: Theme.component.toast?.progressRows ?? 2
-                                                                pitch: p
-                                                                dotSize: s
-                                                                round: false
-                                                                revision: itemCard.progressPct + cols * 1000
-                                                                lit: (x, y) => {
-                                                                    if (x >= litCols)
-                                                                        return 0;
-                                                                    return x === litCols - 1 ? 2 : 1;
-                                                                }
+                                                                pitch: Theme.dots.specs?.bar?.pitch ?? 4
+                                                                dotSize: Theme.dots.specs?.bar?.size ?? 2
+                                                                tip: true
+                                                                value: Math.max(0, Math.min(1, itemCard.progressPct / 100))
                                                             }
                                                         }
 

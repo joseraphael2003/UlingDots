@@ -95,6 +95,9 @@ PanelWindow {
     function resolveItemIcon(item) {
         if (!item)
             return Quickshell.iconPath("application-x-executable");
+        if (Windows.isSettingsIcon(item.iconPath) || Windows.isSettingsIcon(item.icon)
+                || Windows.isSettingsIcon(item.data?.id) || Windows.isSettingsIcon(item.data?.appKey))
+            return Windows.settingsGearSource();
         if (item.iconPath)
             return item.iconPath.startsWith("/") ? ("file://" + item.iconPath) : item.iconPath;
         const icon = item.icon ?? "";
@@ -188,7 +191,7 @@ PanelWindow {
             width: root.panelWidth
             height: shellCol.implicitHeight
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true
@@ -561,9 +564,9 @@ PanelWindow {
                                     text: val
                                     textFormat: Text.PlainText
                                     color: Theme.color.text
-                                    font.family: Theme.font.display
+                                    font.family: Theme.numeralFamily
                                     font.pixelSize: heroSize
-                                    font.bold: heroSize < 24
+                                    font.weight: Theme.numeralWeight(heroSize)
                                     font.letterSpacing: (Theme.tracking.tight ?? -0.02) * heroSize
                                     font.features: ({ "tnum": 1 })
                                     wrapMode: Text.WrapAnywhere

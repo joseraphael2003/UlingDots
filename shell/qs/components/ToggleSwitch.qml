@@ -22,7 +22,7 @@ Rectangle {
     opacity: enabled ? 1.0 : 0.45
 
     color: checked
-        ? (hovered && enabled ? Qt.lighter(Theme.color.accent, 1.08) : Theme.color.accent)
+        ? (hovered && enabled ? Theme.color.accentHover : Theme.color.accent)
         : (hovered && enabled ? Theme.color.hover : Theme.color.well)
     border.width: checked ? 0 : Theme.hairlineWidth
     border.color: checked ? "transparent" : Theme.color.hairlineFocus

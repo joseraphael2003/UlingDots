@@ -167,7 +167,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.c(Theme.elevation.modalScrim?.color ?? "rgba(0,0,0,0.36)")
+        color: Theme.c(Theme.elevation.modalScrim?.color)
 
         MouseArea {
             anchors.fill: parent
@@ -223,7 +223,7 @@ PanelWindow {
                 width: root.panelWidth
                 height: mainCol.implicitHeight
                 radius: Theme.radius.outer ?? 20
-                color: Theme.color.surface
+                color: Theme.color.panel
                 border.width: Theme.hairlineWidth
                 border.color: Theme.color.hairline
                 clip: true

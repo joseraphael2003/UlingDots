@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules
 
-// Shared Quiet weekly schedule editor (start time, end time, day chips) used by both
+// Shared Quiet weekly schedule editor (quiet hours and day chips) used by both
 // Settings -> Notifications and Control Center -> Quiet.
 // Writes directly to Settings "quiet.schedule" with 24-hour HH:MM validation.
 ColumnLayout {
@@ -12,12 +12,15 @@ ColumnLayout {
     property bool compact: false
     property bool controlsEnabled: Settings.ready && !SettingsSystem.confirming
     property string errorText: ""
+    property Item bounds: null // see TimeField
 
     readonly property var metrics: Theme.component.settings ?? ({})
-    readonly property var dayShort: ["M", "T", "W", "T", "F", "S", "S"]
     readonly property var dayFull: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    readonly property var dayAbbr: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     readonly property var schedule: Settings.quietSchedule
+    readonly property bool overnight: String(schedule.end ?? "") < String(schedule.start ?? "")
     readonly property string summary: _nextScheduleText(schedule, ShellRegistry.now)
+    readonly property string daysSummary: _daysSummaryText(schedule.days)
 
     spacing: compact ? (Theme.component.controlCenter?.listGap ?? 4) : 0
 
@@ -51,6 +54,32 @@ ColumnLayout {
         saveSchedule({ days: days });
     }
 
+    function _daysSummaryText(days) {
+        if (!days || days.length < 7)
+            return "No days selected";
+        let count = 0;
+        let weekdays = 0;
+        let weekends = 0;
+        const picked = [];
+        for (let i = 0; i < 7; ++i) {
+            if (days[i]) {
+                count++;
+                if (i < 5) weekdays++;
+                else weekends++;
+                picked.push(dayAbbr[i]);
+            }
+        }
+        if (count === 0)
+            return "No days selected";
+        if (count === 7)
+            return "Every day";
+        if (weekdays === 5 && weekends === 0)
+            return "Weekdays";
+        if (weekdays === 0 && weekends === 2)
+            return "Weekends";
+        return picked.join(", ");
+    }
+
     function _nextScheduleText(plan, now) {
         if (!plan || !plan.enabled)
             return "Off";
@@ -77,7 +106,7 @@ ColumnLayout {
         return "Off";
     }
 
-    // Full Settings layout (3 SettingsRow items inside a SettingsSection).
+    // Full Settings layout (Quiet hours + Days inside a SettingsSection).
     Loader {
         Layout.fillWidth: true
         active: !root.compact
@@ -85,7 +114,7 @@ ColumnLayout {
         sourceComponent: settingsLayout
     }
 
-    // Compact Control Center layout (Start / End row + 7 day chips).
+    // Compact Control Center layout (From / To row + shared day chips).
     Loader {
         Layout.fillWidth: true
         active: root.compact
@@ -100,112 +129,69 @@ ColumnLayout {
             spacing: 0
 
             SettingsRow {
-                label: "Start time"
+                label: "Quiet hours"
 
-                SettingsField {
-                    fieldName: "Quiet start time"
-                    implicitWidth: root.metrics.customLabelFieldWidth ?? 120
-                    enabled: root.controlsEnabled
-                    text: root.schedule.start
-                    placeholderText: "22:00"
-                    function _rebind() { text = Qt.binding(() => root.schedule.start); }
-                    Keys.onEscapePressed: {
-                        _rebind();
-                        root.errorText = "";
-                        focus = false;
+                RowLayout {
+                    spacing: root.metrics.controlGap ?? 8
+
+                    Text {
+                        text: "From"
+                        textFormat: Text.PlainText
+                        color: Theme.color.textSecondary
+                        font.family: Theme.font.ui
+                        font.pixelSize: Theme.fontSizes.ui.caption ?? 11
                     }
-                    onEditingFinished: {
-                        const trimmed = text.trim();
-                        if (trimmed !== root.schedule.start)
-                            root.saveSchedule({ start: trimmed });
-                        _rebind();
+
+                    TimeField {
+                        fieldName: "Quiet start time"
+                        enabled: root.controlsEnabled
+                        value: root.schedule.start
+                        onTimeCommitted: next => root.saveSchedule({ start: next })
+                        onInvalidInput: msg => { root.errorText = msg; }
                     }
-                    onActiveFocusChanged: {
-                        if (!activeFocus)
-                            _rebind();
+
+                    Text {
+                        text: "To"
+                        textFormat: Text.PlainText
+                        color: Theme.color.textSecondary
+                        font.family: Theme.font.ui
+                        font.pixelSize: Theme.fontSizes.ui.caption ?? 11
+                    }
+
+                    TimeField {
+                        fieldName: "Quiet end time"
+                        enabled: root.controlsEnabled
+                        value: root.schedule.end
+                        onTimeCommitted: next => root.saveSchedule({ end: next })
+                        onInvalidInput: msg => { root.errorText = msg; }
+                    }
+
+                    Text {
+                        visible: root.overnight
+                        text: "+1 day"
+                        textFormat: Text.PlainText
+                        color: Theme.color.textSecondary
+                        font.family: Theme.font.mono
+                        font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                        font.features: ({ "tnum": 1 })
                     }
                 }
             }
 
-            SettingsRow {
-                label: "End time"
-
-                SettingsField {
-                    fieldName: "Quiet end time"
-                    implicitWidth: root.metrics.customLabelFieldWidth ?? 120
-                    enabled: root.controlsEnabled
-                    text: root.schedule.end
-                    placeholderText: "07:00"
-                    function _rebind() { text = Qt.binding(() => root.schedule.end); }
-                    Keys.onEscapePressed: {
-                        _rebind();
-                        root.errorText = "";
-                        focus = false;
-                    }
-                    onEditingFinished: {
-                        const trimmed = text.trim();
-                        if (trimmed !== root.schedule.end)
-                            root.saveSchedule({ end: trimmed });
-                        _rebind();
-                    }
-                    onActiveFocusChanged: {
-                        if (!activeFocus)
-                            _rebind();
-                    }
-                }
+            SettingsError {
+                Layout.fillWidth: true
+                Layout.bottomMargin: root.errorText.length > 0 ? (root.metrics.rowPadY ?? 8) : 0
+                message: root.errorText
             }
 
             SettingsRow {
                 label: "Days"
+                note: root.daysSummary
 
-                RowLayout {
-                    spacing: root.metrics.navGap ?? 4
-
-                    Repeater {
-                        model: 7
-
-                        delegate: Rectangle {
-                            id: dayChip
-                            required property int index
-                            readonly property bool active: !!root.schedule.days?.[index]
-
-                            implicitWidth: root.metrics.controlHeight ?? 28
-                            implicitHeight: root.metrics.controlHeight ?? 28
-                            radius: Theme.radius.control ?? 8
-                            color: active ? Theme.color.accent : (dayMouse.containsMouse ? Theme.color.hover : Theme.color.well)
-                            border.width: activeFocus || !active ? Theme.hairlineWidth : 0
-                            border.color: activeFocus ? Theme.color.text : Theme.color.hairline
-                            opacity: root.controlsEnabled ? 1.0 : 0.45
-                            activeFocusOnTab: root.controlsEnabled
-
-                            Accessible.role: Accessible.CheckBox
-                            Accessible.name: root.dayFull[index]
-                            Accessible.checked: active
-                            Accessible.onPressAction: if (root.controlsEnabled) root.toggleDay(dayChip.index)
-
-                            Keys.onSpacePressed: if (root.controlsEnabled && !event.isAutoRepeat) root.toggleDay(dayChip.index)
-                            Keys.onReturnPressed: if (root.controlsEnabled && !event.isAutoRepeat) root.toggleDay(dayChip.index)
-                            Keys.onEnterPressed: if (root.controlsEnabled && !event.isAutoRepeat) root.toggleDay(dayChip.index)
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.dayShort[dayChip.index]
-                                textFormat: Text.PlainText
-                                color: dayChip.active ? Theme.color.textOnAccent : Theme.color.textSecondary
-                                font.family: Theme.font.mono
-                                font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                            }
-
-                            MouseArea {
-                                id: dayMouse
-                                anchors.fill: parent
-                                enabled: root.controlsEnabled
-                                hoverEnabled: true
-                                cursorShape: root.controlsEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: root.toggleDay(dayChip.index)
-                            }
-                        }
-                    }
+                QuietDayChips {
+                    days: root.schedule.days
+                    controlsEnabled: root.controlsEnabled
+                    onToggled: index => root.toggleDay(index)
                 }
             }
         }
@@ -236,32 +222,14 @@ ColumnLayout {
                         renderType: Text.NativeRendering
                     }
 
-                    SettingsField {
+                    TimeField {
                         Layout.fillWidth: true
                         fieldName: "Schedule start time"
+                        bounds: root.bounds
                         enabled: root.controlsEnabled
-                        text: root.schedule.start
-                        placeholderText: "22:00"
-                        font.family: Theme.font.mono
-                        font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                        font.features: ({ "tnum": 1 })
-                        function _rebind() { text = Qt.binding(() => root.schedule.start); }
-                        Keys.onEscapePressed: event => {
-                            event.accepted = true;
-                            _rebind();
-                            root.errorText = "";
-                            focus = false;
-                        }
-                        onEditingFinished: {
-                            const trimmed = text.trim();
-                            if (trimmed !== root.schedule.start)
-                                root.saveSchedule({ start: trimmed });
-                            _rebind();
-                        }
-                        onActiveFocusChanged: {
-                            if (!activeFocus)
-                                _rebind();
-                        }
+                        value: root.schedule.start
+                        onTimeCommitted: next => root.saveSchedule({ start: next })
+                        onInvalidInput: msg => { root.errorText = msg; }
                     }
                 }
 
@@ -269,96 +237,52 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Theme.component.controlCenter?.listGap ?? 4
 
-                    Text {
-                        text: "TO"
-                        textFormat: Text.PlainText
-                        color: Theme.color.textMuted
-                        font.family: Theme.font.mono
-                        font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                        font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                        lineHeight: 1.0
-                        renderType: Text.NativeRendering
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: root.metrics.navGap ?? 4
+
+                        Text {
+                            text: "TO"
+                            textFormat: Text.PlainText
+                            color: Theme.color.textMuted
+                            font.family: Theme.font.mono
+                            font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                            font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
+                            lineHeight: 1.0
+                            renderType: Text.NativeRendering
+                        }
+
+                        Text {
+                            visible: root.overnight
+                            text: "+1 day"
+                            textFormat: Text.PlainText
+                            color: Theme.color.textSecondary
+                            font.family: Theme.font.mono
+                            font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                            font.features: ({ "tnum": 1 })
+                            lineHeight: 1.0
+                            renderType: Text.NativeRendering
+                        }
                     }
 
-                    SettingsField {
+                    TimeField {
                         Layout.fillWidth: true
                         fieldName: "Schedule end time"
+                        bounds: root.bounds
                         enabled: root.controlsEnabled
-                        text: root.schedule.end
-                        placeholderText: "07:00"
-                        font.family: Theme.font.mono
-                        font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                        font.features: ({ "tnum": 1 })
-                        function _rebind() { text = Qt.binding(() => root.schedule.end); }
-                        Keys.onEscapePressed: event => {
-                            event.accepted = true;
-                            _rebind();
-                            root.errorText = "";
-                            focus = false;
-                        }
-                        onEditingFinished: {
-                            const trimmed = text.trim();
-                            if (trimmed !== root.schedule.end)
-                                root.saveSchedule({ end: trimmed });
-                            _rebind();
-                        }
-                        onActiveFocusChanged: {
-                            if (!activeFocus)
-                                _rebind();
-                        }
+                        value: root.schedule.end
+                        onTimeCommitted: next => root.saveSchedule({ end: next })
+                        onInvalidInput: msg => { root.errorText = msg; }
                     }
                 }
             }
 
-            RowLayout {
+            QuietDayChips {
                 Layout.fillWidth: true
-                spacing: root.metrics.navGap ?? 4
-
-                Repeater {
-                    model: 7
-
-                    delegate: Rectangle {
-                        id: compactDayChip
-                        required property int index
-                        readonly property bool active: !!root.schedule.days?.[index]
-
-                        Layout.fillWidth: true
-                        implicitHeight: root.metrics.controlHeight ?? 28
-                        radius: Theme.radius.control ?? 8
-                        color: active ? Theme.color.accent : (compactDayMouse.containsMouse ? Theme.color.hover : Theme.color.well)
-                        border.width: activeFocus || !active ? Theme.hairlineWidth : 0
-                        border.color: activeFocus ? Theme.color.text : Theme.color.hairline
-                        opacity: root.controlsEnabled ? 1.0 : 0.45
-                        activeFocusOnTab: root.controlsEnabled
-
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: root.dayFull[index]
-                        Accessible.checked: active
-                        Accessible.onPressAction: if (root.controlsEnabled) root.toggleDay(compactDayChip.index)
-
-                        Keys.onSpacePressed: if (root.controlsEnabled && !event.isAutoRepeat) root.toggleDay(compactDayChip.index)
-                        Keys.onReturnPressed: if (root.controlsEnabled && !event.isAutoRepeat) root.toggleDay(compactDayChip.index)
-                        Keys.onEnterPressed: if (root.controlsEnabled && !event.isAutoRepeat) root.toggleDay(compactDayChip.index)
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.dayShort[compactDayChip.index]
-                            textFormat: Text.PlainText
-                            color: compactDayChip.active ? Theme.color.textOnAccent : Theme.color.textSecondary
-                            font.family: Theme.font.mono
-                            font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                        }
-
-                        MouseArea {
-                            id: compactDayMouse
-                            anchors.fill: parent
-                            enabled: root.controlsEnabled
-                            hoverEnabled: true
-                            cursorShape: root.controlsEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: root.toggleDay(compactDayChip.index)
-                        }
-                    }
-                }
+                fillWidth: true
+                days: root.schedule.days
+                controlsEnabled: root.controlsEnabled
+                onToggled: index => root.toggleDay(index)
             }
 
             SettingsError {

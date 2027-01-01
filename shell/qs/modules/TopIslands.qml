@@ -1,275 +1,216 @@
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
-import Quickshell.Services.SystemTray
 import qs.services
 import qs.components
+import "../services/islandLayout.js" as IslandLayout
 
-// Three floating top islands (left: launcher + active app; centre: clock/date/weather;
-// right: status + notifications, with in-place Volume OSD morph).
-// Each island is its own layer-shell surface so the space between them stays click-through.
-// `compact` = secondary screen: centered clock + battery only.
-// Fullscreen hides all islands; hovering the top screen edge for component.fullscreenPeekDwell
-// slides down only the center clock and right status islands with popup shadow.
+// The top bar of one screen: the islands from Settings.islands, drawn in one transparent layer
+// across the screen. Only the islands take input, so clicks between them reach what is below, and
+// every x in here is an x on the screen.
+//
+// Each item reports its widths (at full and at smaller sizes); islandLayout.js decides from them
+// what is shown and how small. An item's widths must never depend on the size it is shown at.
+//
+// Fullscreen hides the bar. Resting the pointer at the top edge brings the centre and right
+// islands back until it leaves them.
 Scope {
     id: root
 
     required property ShellScreen screen
-    property bool compact: false
     property bool weatherHoverOverride: false
-    property bool forceCompactStats: false
 
     readonly property string screenName: root.screen?.name ?? ""
     readonly property real screenW: root.screen?.width ?? 2560
     readonly property real topGap: Theme.layout.island?.topGap ?? 6
     readonly property real sideGap: Theme.layout.island?.sideGap ?? 12
     readonly property real islandHeight: Theme.layout.island?.height ?? 28
+    readonly property int islandGap: ShellRegistry.islandMetrics.islandGap
     readonly property int shadowBlur: Theme.elevation.popupShadow?.blur ?? 24
     readonly property int shadowOffsetY: Theme.elevation.popupShadow?.y ?? 8
-    readonly property int peekShadowTopPad: Math.min(shadowBlur, Math.round(topGap))
-    readonly property int peekShadowBottomPad: shadowBlur + shadowOffsetY
 
     readonly property bool screenFullscreen: screenName.length > 0 && Windows.fullscreenScreens.includes(screenName)
     property bool fullscreenPeeking: false
-    readonly property bool leftEnabled: Settings.widgetEnabled("leftIsland") && Config.widgetOnScreen("leftIsland", screenName)
-    readonly property bool centreEnabled: Settings.widgetEnabled("centreIsland") && Config.widgetOnScreen("centreIsland", screenName)
-    readonly property bool rightEnabled: Settings.widgetEnabled("rightIsland") && Config.widgetOnScreen("rightIsland", screenName)
-    readonly property bool statsEnabled: Settings.widgetEnabled("statsIsland") && Config.widgetOnScreen("statsIsland", screenName)
-    readonly property bool aiEnabled: Settings.widgetEnabled("aiUsageIsland") && Config.widgetOnScreen("aiUsageIsland", screenName)
-    readonly property bool leftShown: leftEnabled && !screenFullscreen
-    readonly property bool peekableShown: !root.screenFullscreen || root.fullscreenPeeking
-    readonly property bool centreShown: centreEnabled && peekableShown
-    readonly property real clockCenterX: (screenW - centreWin.width) / 2 + centre.x
-        + (clockText.parent?.x ?? 0) + clockText.x + clockText.width / 2
-    readonly property bool rightShown: rightEnabled && peekableShown
 
-    readonly property real statsGap: Theme.component.statsPill?.gapFromLeft ?? 8
-    readonly property real leftBudgetEnd: centreEnabled ? Math.round((screenW - centre.implicitWidth) / 2) - statsGap
-        : Math.round(screenW - sideGap - (rightEnabled ? right.implicitWidth + statsGap : 0))
-    // Reserve the launcher first. Budget Stats and AI independently of their visual order.
-    readonly property real leftSpan: leftShown ? leftWin.implicitWidth + statsGap : 0
-    readonly property real statsAvailW: Math.max(0, leftBudgetEnd - Math.round(sideGap) - leftSpan)
-    readonly property real statsFullMinW: Theme.component.statsPill?.fullMinAvailWidth ?? 442
-    readonly property real statsCompactMinW: Theme.component.statsPill?.compactMinAvailWidth ?? 150
-    readonly property real aiWidth: aiUsageLoader.item?.implicitWidth ?? 0
-    readonly property bool layoutForcesCompact: statsAvailW < statsFullMinW + (aiWidth > 0 ? aiWidth + statsGap : 0)
-    readonly property bool statsCompact: root.forceCompactStats || root.layoutForcesCompact
-    readonly property bool statsFits: statsAvailW >= (statsCompact ? statsCompactMinW : statsFullMinW)
-    readonly property bool statsShown: !screenFullscreen && statsEnabled && statsFits
-    readonly property real statsSpan: statsShown ? statsWin.implicitWidth + statsGap : 0
-    readonly property bool aiUsageShown: aiUsageLoader.item?.islandShown ?? false
-    readonly property real aiSpan: aiUsageShown ? aiWidth + statsGap : 0
+    // ---- layout ------------------------------------------------------------------------------
 
-    readonly property var leftSideOrder: Settings.leftSideOrder.split("-")
-    readonly property int leftIndex: leftSideOrder.indexOf("left")
-    readonly property int statsIndex: leftSideOrder.indexOf("stats")
-    readonly property int aiIndex: leftSideOrder.indexOf("ai")
-    readonly property real leftX: Math.round(sideGap + (statsIndex < leftIndex ? statsSpan : 0) + (aiIndex < leftIndex ? aiSpan : 0))
-    readonly property real statsLeftX: Math.round(sideGap + (leftIndex < statsIndex ? leftSpan : 0) + (aiIndex < statsIndex ? aiSpan : 0))
-    readonly property real aiUsageLeftX: Math.round(sideGap + (leftIndex < aiIndex ? leftSpan : 0) + (statsIndex < aiIndex ? statsSpan : 0))
+    // As text: a settings change that leaves this screen's islands alone must not rebuild them.
+    readonly property string _islandsText: JSON.stringify(Config.islandsOn(screenName))
+    readonly property var islands: JSON.parse(_islandsText)
+    readonly property var volumeRun: IslandLayout.segments([].concat(...islands.map(island => island.items)
+        .filter(items => items.includes("volume")))).find(run => run.includes("volume")) ?? []
+    property var widths: ({}) // item -> [full, smaller, …], null without data
+    readonly property var _memory: ({ state: null })
+    readonly property var layout: {
+        const result = IslandLayout.fit(islands, widths, screenW, ShellRegistry.islandMetrics, _memory.state,
+            volumeAlone.shown ? volumeAlone.implicitWidth + islandGap : 0);
+        _memory.state = result.state;
+        return result;
+    }
+    property var pills: [] // BarIsland per entry of `islands`
 
-    property string _menuWindowAddr: ""
-
-    readonly property var trayItems: SystemTray.items.values ?? []
-    readonly property int trayCount: trayItems.length
-    readonly property bool trayAttention: {
-        for (let i = 0; i < trayItems.length; i++) {
-            if (trayItems[i] && trayItems[i].status === Status.NeedsAttention)
-                return true;
-        }
-        return false;
+    function report(reports) {
+        if (Object.keys(reports).some(item => JSON.stringify(reports[item]) !== JSON.stringify(widths[item])))
+            widths = Object.assign({}, widths, reports);
     }
 
-    property int volumeWheelAccum: 0
+    function levelOf(item) {
+        return layout.items[item]?.level ?? 0;
+    }
 
-    readonly property string activeAppName: _windowDisplayName(Windows.activeWindow)
+    function zoneShown(zone) {
+        return !screenFullscreen || (fullscreenPeeking && zone !== "left");
+    }
+
+    // Whether the item can be seen right now.
+    function shows(item) {
+        return !!layout.items[item] && zoneShown(_islandOf(item)?.zone);
+    }
+
+    function _islandOf(item) {
+        return islands.find(island => island.items.includes(item)) ?? null;
+    }
+
+    // Where a popup of this item starts: at the island's edge for its first item. The clock's
+    // popup is centred, so it gets the middle. -1 while the item is not in the bar.
+    function anchorX(item) {
+        const place = layout.items[item];
+        const index = islands.indexOf(_islandOf(item));
+        if (!place || !pills[index])
+            return -1;
+        const x = pills[index].x + place.x;
+        return item === "clock" ? x + Math.floor(widths.clock[0] / 2) : x - layout.islands[index].padLeft;
+    }
+
+    function setPill(index, pill, old) {
+        if (old && pills[index] !== old)
+            return;
+        const next = pills.slice();
+        next[index] = pill;
+        pills = next;
+    }
+
+    // Follows the drawn widths, so neighbours move along while an island grows or shrinks.
+    function pillX(index) {
+        const zone = islands[index]?.zone;
+        const span = (from, to) => {
+            let width = 0;
+            for (let i = from; i < to; i++) {
+                if (islands[i]?.zone === zone && pills[i]?.placed)
+                    width += Math.ceil(pills[i].width) + islandGap;
+            }
+            return width;
+        };
+        if (zone === "left")
+            return Math.round(sideGap + span(0, index));
+        if (zone === "right")
+            return Math.round(screenW - sideGap - (volumeAlone.shown ? volumeAlone.width + islandGap : 0)
+                - span(index, islands.length) + islandGap);
+        return Math.round((screenW - span(0, islands.length) + islandGap) / 2) + span(0, index);
+    }
+
+    readonly property var parts: ({
+        launcher: launcherPart, workspaces: workspacesPart, activeApp: activeAppPart,
+        cpu: cpuPart, gpu: gpuPart, ram: ramPart, network: networkPart, aiUsage: aiUsagePart,
+        clock: clockPart, date: datePart, weather: weatherPart,
+        wifi: wifiPart, bluetooth: bluetoothPart, battery: batteryPart, status: statusPart,
+        tray: trayPart, notifications: notificationsPart
+    })
+
+    Component { id: launcherPart; BarLauncher { bar: root } }
+    Component { id: workspacesPart; BarWorkspaces { bar: root } }
+    Component { id: activeAppPart; BarActiveApp { bar: root } }
+    Component {
+        id: cpuPart
+        BarStat {
+            bar: root
+            item: "cpu"
+            label: "CPU"
+            percent: SysStats.cpuPct
+            hasTemperature: SysStats.hasCpuTemp
+            temperature: SysStats.cpuTempReady ? `${SysStats.cpuTempC}°` : ""
+        }
+    }
+    Component {
+        id: gpuPart
+        BarStat {
+            bar: root
+            item: "gpu"
+            label: "GPU"
+            available: SysStats.gpuName.length > 0
+            percent: SysStats.gpuPct
+            ready: SysStats.gpuReady
+            asleep: SysStats.gpuAsleep
+            hasTemperature: !SysStats.gpuTempMissing
+            temperature: SysStats.gpuTempReady ? `${SysStats.gpuTempC}°` : ""
+        }
+    }
+    Component { id: ramPart; BarStat { bar: root; item: "ram"; label: "RAM"; percent: SysStats.ramPct } }
+    Component { id: networkPart; BarNetwork { bar: root } }
+    Component { id: aiUsagePart; BarAiUsage { bar: root } }
+    Component { id: clockPart; BarClock { bar: root } }
+    Component { id: datePart; BarDate { bar: root } }
+    Component { id: weatherPart; BarWeather { bar: root } }
+    Component { id: wifiPart; BarStatusItem { bar: root; item: "wifi" } }
+    Component { id: bluetoothPart; BarStatusItem { bar: root; item: "bluetooth" } }
+    Component { id: batteryPart; BarStatusItem { bar: root; item: "battery" } }
+    Component { id: statusPart; BarStatus { bar: root; items: root.volumeRun; alignRight: root._islandOf("volume")?.zone === "right" } }
+    Component { id: trayPart; BarTray { bar: root } }
+    Component { id: notificationsPart; BarNotifications { bar: root } }
+
+    // ---- shared by the items -----------------------------------------------------------------
 
     function setWeatherHover(hovered) {
         root.weatherHoverOverride = !!hovered;
     }
 
-    function setCompactStats(compact) {
-        root.forceCompactStats = !!compact;
+    function openMenu(source, localX, localY, items, title, owner) {
+        const p = source.mapToItem(null, localX, localY);
+        ShellRegistry.contextMenu?.openAt(root.screen, p.x, p.y, items, title, "", { owner: owner });
     }
 
-    function _liveWindowByAddr(addr) {
-        if (!addr)
-            return null;
-        for (let i = 0; i < Windows.windows.length; i++) {
-            const w = Windows.windows[i];
-            if (w && Windows.windowAddress(w.id) === addr)
-                return w;
-        }
-        return null;
-    }
-
-    function _windowDisplayName(w) {
-        return w ? Windows.appDisplayName(w).toUpperCase() : "DESKTOP";
-    }
-
-    function _buildLeftAppMenuItems(w, addr) {
-        if (!w || !addr)
-            return [];
-        const wsItems = [];
-        for (let n = 1; n <= 10; n++) {
-            const wsNum = n;
-            wsItems.push({
-                label: `Workspace ${wsNum}`,
-                active: w.workspaceId === wsNum,
-                action: () => {
-                    const live = root._liveWindowByAddr(addr);
-                    if (!live)
-                        return;
-                    const liveAddr = Windows.windowAddress(live.id);
-                    if (liveAddr)
-                        Hyprland.dispatch('hl.dsp.window.move({ workspace = ' + wsNum + ', window = "address:0x' + liveAddr + '" })');
-                }
-            });
-        }
-        return [
-            {
-                label: w.minimized ? "Restore" : "Minimize",
-                icon: w.minimized ? "open_in_full" : "minimize",
-                action: () => {
-                    const live = root._liveWindowByAddr(addr);
-                    if (!live)
-                        return;
-                    if (live.minimized)
-                        Windows.activate(live.id);
-                    else
-                        Windows.minimize(live.id);
-                }
-            },
-            {
-                label: w.maximized ? "Restore" : "Maximize",
-                icon: w.maximized ? "close_fullscreen" : "fullscreen",
-                action: () => {
-                    const live = root._liveWindowByAddr(addr);
-                    if (live)
-                        Windows.maximize(live.id);
-                }
-            },
-            {
-                label: "Move to Workspace",
-                icon: "drive_file_move",
-                submenu: wsItems
-            },
-            { type: "separator" },
-            {
-                label: "Close",
-                icon: "close",
-                danger: true,
-                action: () => {
-                    const live = root._liveWindowByAddr(addr);
-                    if (live)
-                        Windows.close(live.id);
-                }
-            }
-        ];
-    }
-
-    function openLeftAppMenu(anchorItem, localX, localY) {
-        const w = Windows.activeWindow;
-        const addr = w ? Windows.windowAddress(w.id) : "";
-        if (!w || !addr || !ShellRegistry.contextMenu)
-            return;
-        _menuWindowAddr = addr;
-        const p = anchorItem.mapToItem(null, localX, localY);
-        ShellRegistry.contextMenu.openAt(
-            root.screen,
-            leftWin.margins.left + p.x,
-            p.y,
-            _buildLeftAppMenuItems(w, addr),
-            _windowDisplayName(w),
-            "",
-            { owner: "left-island" }
-        );
-    }
-
-    function openCentreMenu(anchorItem, localX, localY) {
-        if (!ShellRegistry.contextMenu)
-            return;
-        const p = anchorItem.mapToItem(null, localX, localY);
-        const winLeft = Math.round((root.screenW - centreWin.width) / 2);
-        ShellRegistry.contextMenu.openAt(root.screen, winLeft + p.x, p.y, [
+    function openDateMenu(source, localX, localY) {
+        openMenu(source, localX, localY, [
             {
                 label: "Open Calendar",
                 icon: "calendar_month",
-                action: () => ShellRegistry.toggleFromIsland("calendarPopup", root.screen)
+                action: () => ShellRegistry.toggleFromIsland("calendarPopup", root.screen, "date")
             },
             {
                 label: "Open Weather",
                 icon: "partly_cloudy_day",
-                action: () => ShellRegistry.toggleFromIsland("weatherPopup", root.screen)
+                action: () => ShellRegistry.toggleFromIsland("weatherPopup", root.screen, "weather")
             }
-        ], "DATE & WEATHER", "", { owner: "centre-island" });
+        ], "DATE & WEATHER", "date-weather");
     }
 
-    function _buildStatsMenuItems() {
-        return [
-            {
-                label: "Open SysMonitor",
-                icon: "monitoring",
-                action: () => ShellRegistry.toggleFromIsland("sysMonitorPopup", root.screen)
-            },
-            {
-                label: root.layoutForcesCompact
-                    ? "Compact (Screen Width)"
-                    : (root.forceCompactStats ? "Full Stats Island" : "Compact Stats Island"),
-                icon: "width",
-                enabled: !root.layoutForcesCompact,
-                action: () => {
-                    if (!root.layoutForcesCompact)
-                        root.setCompactStats(!root.forceCompactStats);
-                }
-            }
-        ];
-    }
+    property int _volumeWheel: 0
 
-    function openStatsMenu(anchorItem, localX, localY) {
-        if (!ShellRegistry.contextMenu)
+    function handleVolumeWheel(ev) {
+        const dy = ev.angleDelta.y;
+        const dx = ev.angleDelta.x;
+        if (dy === 0 || Math.abs(dx) > Math.abs(dy)) {
+            ev.accepted = false;
             return;
-        const p = anchorItem.mapToItem(null, localX, localY);
-        ShellRegistry.contextMenu.openAt(
-            root.screen,
-            statsWin.margins.left + p.x,
-            p.y,
-            _buildStatsMenuItems(),
-            "TELEMETRY",
-            "",
-            { owner: "stats-island" }
-        );
-    }
-
-    Connections {
-        target: Windows
-        function onWindowsChanged() {
-            if (!ShellRegistry.contextMenu?.shown || ShellRegistry.contextMenu.owner !== "left-island")
-                return;
-            const live = root._liveWindowByAddr(root._menuWindowAddr);
-            if (!live) {
-                root._menuWindowAddr = "";
-                ShellRegistry.contextMenu.close();
-                return;
-            }
-            ShellRegistry.contextMenu.updateItems(
-                root._buildLeftAppMenuItems(live, root._menuWindowAddr),
-                root._windowDisplayName(live),
-                ""
-            );
+        }
+        ev.accepted = true;
+        if ((_volumeWheel > 0 && dy < 0) || (_volumeWheel < 0 && dy > 0))
+            _volumeWheel = 0;
+        _volumeWheel += dy;
+        wheelResetTimer.restart();
+        const step = Theme.component.volumeWheelStep ?? 0.05;
+        while (Math.abs(_volumeWheel) >= 120) {
+            const dir = _volumeWheel > 0 ? 1 : -1;
+            Audio.stepVolume(dir * step);
+            _volumeWheel -= dir * 120;
         }
     }
 
-    onLayoutForcesCompactChanged: {
-        if (ShellRegistry.contextMenu?.shown && ShellRegistry.contextMenu.owner === "stats-island")
-            ShellRegistry.contextMenu.updateItems(_buildStatsMenuItems(), "TELEMETRY", "");
-    }
-    onForceCompactStatsChanged: {
-        if (ShellRegistry.contextMenu?.shown && ShellRegistry.contextMenu.owner === "stats-island")
-            ShellRegistry.contextMenu.updateItems(_buildStatsMenuItems(), "TELEMETRY", "");
+    Timer {
+        id: wheelResetTimer
+        interval: 400
+        onTriggered: root._volumeWheel = 0
     }
 
     property string registeredScreen: ""
@@ -284,61 +225,31 @@ Scope {
     onScreenNameChanged: syncRegistry()
     Component.onDestruction: ShellRegistry.unregisterIslands(registeredScreen, root)
 
-    function handleVolumeWheel(ev) {
-        const dy = ev.angleDelta.y;
-        const dx = ev.angleDelta.x;
-        if (dy === 0 || Math.abs(dx) > Math.abs(dy)) {
-            ev.accepted = false;
-            return;
-        }
-        ev.accepted = true;
-        if ((volumeWheelAccum > 0 && dy < 0) || (volumeWheelAccum < 0 && dy > 0))
-            volumeWheelAccum = 0;
-        volumeWheelAccum += dy;
-        wheelResetTimer.restart();
-        const step = Theme.component.volumeWheelStep ?? 0.05;
-        while (Math.abs(volumeWheelAccum) >= 120) {
-            const dir = volumeWheelAccum > 0 ? 1 : -1;
-            Audio.stepVolume(dir * step);
-            volumeWheelAccum -= dir * 120;
-        }
-    }
+    // ---- fullscreen --------------------------------------------------------------------------
 
     function updateFullscreenPeek() {
         if (!root.screenFullscreen) {
             peekDwellTimer.stop();
             peekHideTimer.stop();
             root.fullscreenPeeking = false;
-            return;
-        }
-        const overPeekSurface = topEdgeHover.hovered || centreHover.hovered || rightHover.hovered;
-        if (!root.fullscreenPeeking) {
+        } else if (!root.fullscreenPeeking) {
             peekHideTimer.stop();
             if (topEdgeHover.hovered)
                 peekDwellTimer.start();
             else
                 peekDwellTimer.stop();
+        } else if (topEdgeHover.hovered || pills.some(pill => pill?.hovered)) {
+            peekHideTimer.stop();
         } else {
-            if (overPeekSurface)
-                peekHideTimer.stop();
-            else
-                peekHideTimer.restart();
+            peekHideTimer.restart();
         }
     }
 
     onScreenFullscreenChanged: updateFullscreenPeek()
 
     Timer {
-        id: wheelResetTimer
-        interval: 400
-        repeat: false
-        onTriggered: root.volumeWheelAccum = 0
-    }
-
-    Timer {
         id: peekDwellTimer
         interval: Theme.component.fullscreenPeekDwell ?? 250
-        repeat: false
         onTriggered: {
             if (root.screenFullscreen && topEdgeHover.hovered)
                 root.fullscreenPeeking = true;
@@ -348,15 +259,13 @@ Scope {
     Timer {
         id: peekHideTimer
         interval: Theme.component.fullscreenPeekHideDelay ?? 250
-        repeat: false
         onTriggered: root.fullscreenPeeking = false
     }
 
     // Thin top-edge sensor active only while fullscreen on this screen.
     PanelWindow {
-        id: topPeekSensor
         screen: root.screen
-        visible: root.screenFullscreen && (root.centreEnabled || root.rightEnabled)
+        visible: root.screenFullscreen && root.pills.some(pill => pill?.placed && pill.zone !== "left")
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore // placed by the shell; hypr reserves the island strip for windows
         anchors {
@@ -374,771 +283,94 @@ Scope {
         }
     }
 
-    component IslandWindow: PanelWindow {
+    // ---- the bar -----------------------------------------------------------------------------
+
+    function _maskItem(index) {
+        const pill = pills[index];
+        return pill?.shown ? pill : null;
+    }
+
+    PanelWindow {
         screen: root.screen
+        // By opacity: `visible` of an item is false as long as its window is closed. The layout too,
+        // because there are no pills for a moment while the islands change.
+        visible: root.islands.some((island, i) => root.layout.islands[i]?.width > 0 && root.zoneShown(island.zone))
+            || root.pills.some(pill => pill?.opacity > 0.01) || volumeAlone.opacity > 0.01
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore // placed by the shell; hypr reserves the island strip for windows
         WlrLayershell.namespace: "uling-dots-islands"
         WlrLayershell.layer: root.screenFullscreen ? WlrLayer.Overlay : WlrLayer.Top
-        anchors.top: true
-        margins.top: 0
-    }
+        anchors {
+            top: true
+            left: true
+            right: true
+        }
+        implicitHeight: Math.ceil(root.topGap + root.islandHeight + (root.screenFullscreen ? root.shadowBlur + root.shadowOffsetY : 0))
 
-    // Left island: 3x3 launcher dot-grid + divider + active app label (hidden on compact & fullscreen).
-    IslandWindow {
-        id: leftWin
-        visible: root.leftEnabled && (root.leftShown || left.opacity > 0.01)
-        anchors.left: true
-        margins.left: root.leftX
-        implicitWidth: Math.ceil(left.implicitWidth)
-        implicitHeight: Math.ceil(root.topGap + root.islandHeight)
+        // One region for each of the most islands a screen can have (LIMITS.total).
+        mask: Region {
+            Region { item: root._maskItem(0) }
+            Region { item: root._maskItem(1) }
+            Region { item: root._maskItem(2) }
+            Region { item: root._maskItem(3) }
+            Region { item: root._maskItem(4) }
+            Region { item: root._maskItem(5) }
+            Region { item: root._maskItem(6) }
+            Region { item: root._maskItem(7) }
+            Region { item: volumeAlone.shown ? volumeAlone : null }
+        }
 
-        Region { id: leftEmptyMask }
-        Region { id: leftMask; item: left }
-        mask: root.leftShown ? leftMask : leftEmptyMask
+        Repeater {
+            model: root.screenFullscreen ? root.pills : []
 
-        Island {
-            id: left
-            anchors.left: parent.left
-            y: root.leftShown ? root.topGap : -(root.islandHeight + 4)
-            opacity: root.leftShown ? 1 : 0
-
-            Behavior on y {
-                NumberAnimation {
-                    duration: root.leftShown
-                        ? (Theme.motion.standard ?? 190)
-                        : (Theme.motion.exit ?? 110)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.curve(root.leftShown ? "enter" : "exit")
-                }
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: root.leftShown
-                        ? (Theme.motion.quick ?? 140)
-                        : (Theme.motion.exit ?? 110)
-                }
-            }
-
-            IslandHit {
-                hitHeight: Theme.iconSizes.bar ?? 18
-                padX: 0
-                overhang: 0
-                hoverRadius: Theme.component.launcherBtn?.radius ?? 4
-                onClicked: ShellRegistry.toggleFromIsland("launcher", root.screen)
-
-                BarDotIcon {
-                    cols: 3
-                    rows: 3
-                    lit: (x, y) => (x === 1 && y === 1) ? 1 : 2
-                }
-            }
-
-            VDivider {}
-
-            Text {
-                id: activeAppLabel
-                Layout.maximumWidth: Theme.component.statsPill?.leftAppMaxWidth ?? 220
-                elide: Text.ElideRight
-                text: root.activeAppName
-                textFormat: Text.PlainText
-                color: Theme.color.text
-                font.family: Theme.font.ui
-                font.pixelSize: Theme.fontSizes.ui.caption ?? 11
-                font.letterSpacing: (Theme.fontSizes.ui.caption ?? 11) * (Theme.tracking.label ?? 0.08)
-                font.features: ({ "tnum": 1 })
-                lineHeight: 1.0
-                renderType: Text.NativeRendering
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.leftMargin: -(Theme.layout.island?.hitOverhang ?? 4)
-                    anchors.rightMargin: -(Theme.layout.island?.padX ?? 12)
-                    anchors.topMargin: -Math.floor(((Theme.layout.island?.height ?? 28) - (Theme.fontSizes.ui.caption ?? 11)) / 2)
-                    anchors.bottomMargin: -Math.floor(((Theme.layout.island?.height ?? 28) - (Theme.fontSizes.ui.caption ?? 11)) / 2)
-                    acceptedButtons: Qt.RightButton
-                    onClicked: ev => root.openLeftAppMenu(activeAppLabel, ev.x, ev.y)
-                }
+            RectangularShadow {
+                required property var modelData
+                visible: modelData?.visible ?? false
+                x: modelData?.x ?? 0
+                y: modelData?.y ?? 0
+                width: modelData?.width ?? 0
+                height: modelData?.height ?? 0
+                radius: modelData?.radius ?? 0
+                opacity: modelData?.opacity ?? 0
+                offset: Qt.vector2d(0, root.shadowOffsetY)
+                blur: root.shadowBlur
+                color: Theme.popupShadowColor
             }
         }
-    }
 
-    TextMetrics {
-        id: statsPercent
-        text: "100%"
-        font.family: Theme.font.mono
-        font.pixelSize: Theme.fontSizes.mono.body ?? 12
-        font.features: ({ "tnum": 1 })
-    }
+        Repeater {
+            model: root.islands
+            BarIsland { bar: root }
+        }
 
-    TextMetrics {
-        id: statsTemperature
-        text: "100°"
-        font: statsPercent.font
-    }
-
-    TextMetrics {
-        id: statsSleep
-        text: "SLEEP"
-        font.family: statsPercent.font.family
-        font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-        font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-        font.features: statsPercent.font.features
-    }
-
-    TextMetrics {
-        id: statsNetRate
-        text: "99.9M"
-        font: statsPercent.font
-    }
-
-    // CPU (% + temp) | GPU (% + temp) | RAM % | network rates. Compact: CPU % | RAM %.
-    IslandWindow {
-        id: statsWin
-        visible: root.statsEnabled && (root.statsShown || statsIsland.opacity > 0.01)
-        anchors.left: true
-        margins.left: root.statsLeftX
-        implicitWidth: Math.ceil(statsIsland.implicitWidth)
-        implicitHeight: Math.ceil(root.topGap + root.islandHeight)
-
-        Region { id: statsEmptyMask }
-        Region { id: statsMask; item: statsIsland }
-        mask: root.statsShown ? statsMask : statsEmptyMask
-
+        // The volume display when the volume itself is not in the bar.
         Island {
-            id: statsIsland
-            anchors.left: parent.left
-            y: root.statsShown ? root.topGap : -(root.islandHeight + 4)
-            opacity: root.statsShown ? 1 : 0
+            id: volumeAlone
+            readonly property bool shown: Audio.osdVisible && root.screenName === Config.resolvedPrimaryScreen
+                && Windows.fullscreenScreens.length === 0 && !root._volumePlaced
+            x: Math.round(root.screenW - root.sideGap - width)
+            y: root.topGap
             padX: Theme.layout.island?.rightPadX ?? 10
-
-            Behavior on y {
-                NumberAnimation {
-                    duration: root.statsShown
-                        ? (Theme.motion.standard ?? 190)
-                        : (Theme.motion.exit ?? 110)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.curve(root.statsShown ? "enter" : "exit")
-                }
-            }
+            opacity: shown ? 1 : 0
+            visible: opacity > 0.01
 
             Behavior on opacity {
                 NumberAnimation {
-                    duration: root.statsShown
-                        ? (Theme.motion.quick ?? 140)
-                        : (Theme.motion.exit ?? 110)
+                    duration: volumeAlone.shown ? (Theme.motion.quick ?? 140) : (Theme.motion.exit ?? 110)
                 }
             }
 
-            IslandHit {
-                id: statsHit
-                forceHover: ShellRegistry.sysMonitorPopup?.shown ?? false
-                onClicked: ev => {
-                    if (ev.button === Qt.RightButton)
-                        root.openStatsMenu(statsHit, ev.x, ev.y);
-                    else
-                        ShellRegistry.toggleFromIsland("sysMonitorPopup", root.screen);
-                }
+            VolumeOsdSegment {}
 
-                Text {
-                    text: "CPU"
-                    textFormat: Text.PlainText
-                    color: Theme.color.textMuted
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                    font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-
-                StatsValue {
-                    reservedWidth: statsPercent.advanceWidth
-                    text: `${SysStats.cpuPct}%`
-                }
-
-                StatsValue {
-                    visible: !root.statsCompact && SysStats.hasCpuTemp
-                    reservedWidth: statsTemperature.advanceWidth
-                    text: SysStats.cpuTempReady ? `${SysStats.cpuTempC}°` : ""
-                    color: Theme.color.textSecondary
-                }
-
-                VDivider {
-                    visible: !root.statsCompact && SysStats.gpuName.length > 0
-                }
-
-                Text {
-                    visible: !root.statsCompact && SysStats.gpuName.length > 0
-                    text: "GPU"
-                    textFormat: Text.PlainText
-                    color: Theme.color.textMuted
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                    font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-
-                StatsValue {
-                    visible: !root.statsCompact && SysStats.gpuName.length > 0
-                    reservedWidth: Math.max(statsPercent.advanceWidth, statsSleep.advanceWidth)
-                    text: SysStats.gpuReady ? `${SysStats.gpuPct}%` : (SysStats.gpuAsleep ? statsSleep.text : "–")
-                    color: SysStats.gpuReady ? Theme.color.text : Theme.color.textMuted
-                    font: SysStats.gpuAsleep ? statsSleep.font : statsPercent.font
-                }
-
-                StatsValue {
-                    visible: !root.statsCompact && SysStats.gpuName.length > 0 && !SysStats.gpuTempMissing
-                    reservedWidth: statsTemperature.advanceWidth
-                    text: SysStats.gpuTempReady ? `${SysStats.gpuTempC}°` : ""
-                    color: Theme.color.textSecondary
-                }
-
-                VDivider {}
-
-                Text {
-                    text: "RAM"
-                    textFormat: Text.PlainText
-                    color: Theme.color.textMuted
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                    font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-
-                StatsValue {
-                    reservedWidth: statsPercent.advanceWidth
-                    text: `${SysStats.ramPct}%`
-                }
-
-                VDivider {
-                    visible: !root.statsCompact
-                }
-
-                Text {
-                    visible: !root.statsCompact
-                    text: "↓"
-                    textFormat: Text.PlainText
-                    color: Theme.color.textMuted
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                    font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-
-                StatsValue {
-                    visible: !root.statsCompact
-                    reservedWidth: statsNetRate.advanceWidth
-                    horizontalAlignment: Text.AlignLeft
-                    text: SysStats.pillNetDownLabel
-                }
-
-                Text {
-                    visible: !root.statsCompact
-                    Layout.leftMargin: Theme.component.statsPill?.netPairGap ?? 3
-                    text: "↑"
-                    textFormat: Text.PlainText
-                    color: Theme.color.textMuted
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                    font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-
-                StatsValue {
-                    visible: !root.statsCompact
-                    reservedWidth: statsNetRate.advanceWidth
-                    horizontalAlignment: Text.AlignLeft
-                    text: SysStats.pillNetUpLabel
-                }
+            VolumeOsdHit {
+                parent: volumeAlone
+                anchors.fill: parent
+                bar: root
             }
         }
     }
 
-    Loader {
-        id: aiUsageLoader
-        active: Theme.ready && root.aiEnabled
-
-        sourceComponent: AiUsageIsland {
-            screen: root.screen
-            topGap: root.topGap
-            leftX: root.aiUsageLeftX
-            availableWidth: Math.max(0, root.statsAvailW - root.statsSpan)
-            allowed: !root.screenFullscreen && (!root.statsEnabled || root.statsFits)
-            screenFullscreen: root.screenFullscreen
-        }
-    }
-
-    // Centre island: dot-font clock | date | weather (or clock | battery in compact mode).
-    IslandWindow {
-        id: centreWin
-        visible: root.centreEnabled && (root.centreShown || centre.opacity > 0.01)
-        implicitWidth: Math.ceil(centre.implicitWidth + (root.screenFullscreen ? root.shadowBlur * 2 : 0))
-        implicitHeight: Math.ceil(root.topGap + root.islandHeight + (root.screenFullscreen ? root.peekShadowBottomPad : 0))
-
-        Region { id: centreEmptyMask }
-        Region { id: centreMask; item: centre }
-        mask: root.centreShown ? centreMask : centreEmptyMask
-
-        RectangularShadow {
-            anchors.fill: centre
-            visible: root.screenFullscreen && centre.opacity > 0.01
-            offset: Qt.vector2d(0, root.shadowOffsetY)
-            blur: root.shadowBlur
-            radius: centre.radius
-            color: Theme.popupShadowColor
-            opacity: centre.opacity
-        }
-
-        Island {
-            id: centre
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: root.centreShown ? root.topGap : -(root.islandHeight + 4)
-            opacity: root.centreShown ? 1 : 0
-
-            Behavior on y {
-                NumberAnimation {
-                    duration: root.centreShown
-                        ? (Theme.motion.standard ?? 190)
-                        : (Theme.motion.exit ?? 110)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.curve(root.centreShown ? "enter" : "exit")
-                }
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: root.centreShown
-                        ? (Theme.motion.quick ?? 140)
-                        : (Theme.motion.exit ?? 110)
-                }
-            }
-
-            HoverHandler {
-                id: centreHover
-                onHoveredChanged: root.updateFullscreenPeek()
-            }
-
-            SystemClock {
-                id: clock
-                precision: Settings.showSeconds ? SystemClock.Seconds : SystemClock.Minutes
-            }
-
-            Item {
-                id: clockText
-                readonly property var tokens: Theme.component.clockPopup ?? {}
-                readonly property string wallTime: TimeFormat.time(clock.date, Settings.showSeconds)
-                readonly property int wallMinute: clock.date.getHours() * 60 + clock.date.getMinutes()
-                readonly property string widestWallTime: Settings.use12Hour
-                    ? (Settings.showSeconds ? "12:00:00 AM" : "12:00 AM")
-                    : (Settings.showSeconds ? "23:59:59" : "23:59")
-                readonly property bool showingTimer: Timers.active && !clockMouse.containsMouse
-                readonly property string digits: showingTimer ? Timers.countdown : wallTime
-                readonly property bool shimmering: root.centreShown && !Theme.reducedMotion
-                    && showingTimer && Timers.running && Timers.shimmer
-                readonly property int passMs: Timers.phase === "work"
-                    ? tokens.shimmerFocusMs ?? 1200 : tokens.shimmerBreakMs ?? 2000
-                readonly property real band: tokens.shimmerBand ?? 0.38
-                property real shimmerPosition: -band
-
-                implicitWidth: Math.max(wallWidthMetric.advanceWidth, timerWidthMetric.advanceWidth)
-                implicitHeight: digitMetric.height
-                Layout.topMargin: tokens.islandBaselineOffset ?? 1
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: "Open Clock, " + digits
-                Accessible.onPressAction: ShellRegistry.toggleFromIsland("clockPopup", root.screen)
-                Keys.onReturnPressed: ShellRegistry.toggleFromIsland("clockPopup", root.screen)
-                Keys.onEnterPressed: ShellRegistry.toggleFromIsland("clockPopup", root.screen)
-                Keys.onSpacePressed: ShellRegistry.toggleFromIsland("clockPopup", root.screen)
-
-                onWallMinuteChanged: {
-                    if (!Timers.active && root.centreShown)
-                        clockSweep.restart();
-                }
-
-                TextMetrics {
-                    id: digitMetric
-                    text: "0"
-                    font.family: Theme.font.display
-                    font.pixelSize: Theme.fontSizes.display.bar ?? 15
-                    font.bold: true
-                    font.features: ({ "tnum": 1 })
-                }
-
-                TextMetrics {
-                    id: wallWidthMetric
-                    text: clockText.widestWallTime
-                    font: digitMetric.font
-                }
-
-                TextMetrics {
-                    id: timerWidthMetric
-                    text: "99:59"
-                    font: digitMetric.font
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -(Theme.layout.island?.hitOverhang ?? 4)
-                    radius: Theme.radius.control ?? 8
-                    color: clockMouse.containsMouse ? Theme.color.hover : "transparent"
-                    border.width: clockText.activeFocus ? Theme.hairlineWidth : 0
-                    border.color: Theme.color.text
-                }
-
-                Row {
-                    id: clockFace
-                    anchors.centerIn: parent
-
-                    Repeater {
-                        model: clockText.digits.length
-                        delegate: Text {
-                            required property int index
-                            text: clockText.digits[index] ?? ""
-                            color: clockText.showingTimer && Timers.paused ? Theme.color.textSecondary : Theme.color.text
-                            font: digitMetric.font
-                            textFormat: Text.PlainText
-                            horizontalAlignment: Text.AlignHCenter
-                            renderType: Text.NativeRendering
-                            Accessible.ignored: true
-                            opacity: {
-                                if (!clockText.shimmering)
-                                    return 1;
-                                const base = clockText.tokens.shimmerBaseOpacity ?? 0.9;
-                                const distance = Math.abs(clockText.shimmerPosition - (x + width / 2) / clockFace.width);
-                                const weight = Math.max(0, 1 - distance / clockText.band);
-                                return base + (1 - base) * weight * weight * (3 - 2 * weight);
-                            }
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: clockMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: ShellRegistry.toggleFromIsland("clockPopup", root.screen)
-                }
-
-                NumberAnimation {
-                    id: clockSweep
-                    target: clockFace
-                    property: "opacity"
-                    from: 0.45
-                    to: 1.0
-                    duration: Theme.motion.clockSweep ?? 160
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.curve("enter")
-                }
-
-                SequentialAnimation {
-                    running: clockText.shimmering
-                    loops: Animation.Infinite
-
-                    NumberAnimation {
-                        target: clockText
-                        property: "shimmerPosition"
-                        from: -clockText.band
-                        to: 1 + clockText.band
-                        duration: clockText.passMs
-                    }
-
-                    PauseAnimation { duration: Math.max(0, (clockText.tokens.shimmerPeriodMs ?? 6000) - clockText.passMs) }
-                }
-            }
-
-            VDivider {
-                visible: !root.compact || Power.ready
-            }
-
-            IslandHit {
-                id: dateHit
-                visible: !root.compact
-                forceHover: ShellRegistry.calendarPopup?.shown ?? false
-                onClicked: ev => {
-                    if (ev.button === Qt.RightButton)
-                        root.openCentreMenu(dateHit, ev.x, ev.y);
-                    else
-                        ShellRegistry.toggleFromIsland("calendarPopup", root.screen);
-                }
-
-                Text {
-                    text: Qt.formatDate(clock.date, "ddd d MMM").toUpperCase()
-                    textFormat: Text.PlainText
-                    color: Theme.color.textSecondary
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
-                    font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.date ?? 0.06)
-                    font.features: ({ "tnum": 1 })
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-            }
-
-            VDivider {
-                visible: !root.compact && Weather.hasLocation
-            }
-
-            IslandHit {
-                id: weatherHit
-                visible: !root.compact && Weather.hasLocation
-                forceHover: root.weatherHoverOverride || (ShellRegistry.weatherPopup?.shown ?? false)
-                onClicked: ev => {
-                    if (ev.button === Qt.RightButton)
-                        root.openCentreMenu(weatherHit, ev.x, ev.y);
-                    else
-                        ShellRegistry.toggleFromIsland("weatherPopup", root.screen);
-                }
-
-                Text {
-                    text: Weather.hasData ? `${Weather.tempC}°` : "--°"
-                    textFormat: Text.PlainText
-                    color: Theme.color.text
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                    font.features: ({ "tnum": 1 })
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-
-                Icon {
-                    name: Weather.iconName
-                    size: Theme.iconSizes.bar ?? 18
-                    color: Weather.stale ? Theme.color.textSecondary : Theme.color.text
-                }
-            }
-
-            BatteryInline {
-                visible: root.compact && Power.ready
-            }
-        }
-    }
-
-    // Right island: hardware status (morphs in place to Volume OSD) | tray | notification badge.
-    IslandWindow {
-        id: rightWin
-        visible: root.rightEnabled && (root.rightShown || right.opacity > 0.01)
-        anchors.right: true
-        margins.right: root.screenFullscreen ? 0 : root.sideGap
-        implicitWidth: Math.ceil(right.implicitWidth + (root.screenFullscreen ? (root.shadowBlur + root.sideGap) : 0))
-        implicitHeight: Math.ceil(root.topGap + root.islandHeight + (root.screenFullscreen ? root.peekShadowBottomPad : 0))
-
-        Region { id: rightEmptyMask }
-        Region { id: rightMask; item: right }
-        mask: root.rightShown ? rightMask : rightEmptyMask
-
-        RectangularShadow {
-            anchors.fill: right
-            visible: root.screenFullscreen && right.opacity > 0.01
-            offset: Qt.vector2d(0, root.shadowOffsetY)
-            blur: root.shadowBlur
-            radius: right.radius
-            color: Theme.popupShadowColor
-            opacity: right.opacity
-        }
-
-        Island {
-            id: right
-            anchors.right: parent.right
-            anchors.rightMargin: root.screenFullscreen ? root.sideGap : 0
-            y: root.rightShown ? root.topGap : -(root.islandHeight + 4)
-            opacity: root.rightShown ? 1 : 0
-            padX: Theme.layout.island?.rightPadX ?? 10
-            alignRight: true
-
-            Behavior on y {
-                NumberAnimation {
-                    duration: root.rightShown
-                        ? (Theme.motion.standard ?? 190)
-                        : (Theme.motion.exit ?? 110)
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.curve(root.rightShown ? "enter" : "exit")
-                }
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: root.rightShown
-                        ? (Theme.motion.quick ?? 140)
-                        : (Theme.motion.exit ?? 110)
-                }
-            }
-
-            HoverHandler {
-                id: rightHover
-                onHoveredChanged: root.updateFullscreenPeek()
-            }
-
-            Item {
-                id: morphBox
-                implicitHeight: Theme.layout.island?.hitHeight ?? 20
-                implicitWidth: Audio.osdVisible ? osdSeg.implicitWidth : statusRow.implicitWidth
-
-                Behavior on implicitWidth {
-                    NumberAnimation {
-                        duration: Theme.motion.standard ?? 190
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Theme.curve("enter")
-                    }
-                }
-
-                RowLayout {
-                    id: statusRow
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    spacing: Theme.layout.island?.gap ?? 8
-                    opacity: Audio.osdVisible ? 0 : 1
-                    visible: opacity > 0.01
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: Audio.osdVisible ? (Theme.motion.exit ?? 110) : (Theme.motion.quick ?? 140)
-                        }
-                    }
-
-                    IslandHit {
-                        id: wifiHit
-                        readonly property bool on: NetworkService.wifiEnabled || NetworkService.wiredConnected
-                        onClicked: ShellRegistry.toggleOnly(ShellRegistry.controlCenter)
-                        Icon {
-                            name: NetworkService.primaryIcon
-                            size: Theme.iconSizes.bar ?? 18
-                            color: wifiHit.on ? Theme.color.text : Theme.color.textMuted
-                        }
-                    }
-
-                    IslandHit {
-                        id: btHit
-                        readonly property bool available: BluetoothService.available
-                        readonly property bool on: BluetoothService.enabled
-                        onClicked: ShellRegistry.toggleOnly(ShellRegistry.controlCenter)
-                        Icon {
-                            name: btHit.on ? "bluetooth" : "bluetooth_disabled"
-                            size: Theme.iconSizes.bar ?? 18
-                            color: btHit.on ? Theme.color.text : Theme.color.textMuted
-                        }
-                    }
-
-                    IslandHit {
-                        onClicked: ev => {
-                            if (ev.button === Qt.RightButton || ev.button === Qt.MiddleButton)
-                                Audio.toggleMute();
-                            else
-                                ShellRegistry.toggleOnly(ShellRegistry.controlCenter);
-                        }
-                        onWheeled: ev => root.handleVolumeWheel(ev)
-
-                        Icon {
-                            name: Audio.muted
-                                ? "volume_off"
-                                : Audio.volumePercent > 50
-                                    ? "volume_up"
-                                    : Audio.volumePercent > 0
-                                        ? "volume_down"
-                                        : "volume_mute"
-                            size: Theme.iconSizes.bar ?? 18
-                            color: Audio.muted ? Theme.color.textMuted : Theme.color.text
-                        }
-                    }
-
-                    IslandHit {
-                        visible: Power.ready
-                        onClicked: ShellRegistry.toggleOnly(ShellRegistry.controlCenter)
-                        BatteryInline {}
-                    }
-                }
-
-                VolumeOsdSegment {
-                    id: osdSeg
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    opacity: Audio.osdVisible ? 1 : 0
-                    visible: opacity > 0.01
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: Audio.osdVisible ? (Theme.motion.quick ?? 140) : (Theme.motion.exit ?? 110)
-                        }
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: osdSeg
-                    visible: Audio.osdVisible
-                    acceptedButtons: Qt.LeftButton
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Audio.toggleMute()
-                    onWheel: ev => root.handleVolumeWheel(ev)
-                }
-            }
-
-            VDivider {
-                visible: !root.compact || Power.ready
-            }
-
-            IslandHit {
-                id: trayHit
-                visible: root.trayCount > 0
-                forceHover: ShellRegistry.trayPopup?.shown ?? false
-                onClicked: ShellRegistry.toggleFromIsland("trayPopup", root.screen)
-
-                BarDotIcon {
-                    cols: 2
-                    rows: 2
-                    revision: (root.trayAttention ? 2 : 1) + (trayHit.hovered ? 10 : 0)
-                    lit: (x, y) => {
-                        if (root.trayAttention)
-                            return (x === 1 && y === 0) ? 1 : Theme.color.text;
-                        return trayHit.hovered ? Theme.color.text : Theme.color.textSecondary;
-                    }
-                }
-            }
-
-            IslandHit {
-                spacing: Theme.layout.island?.notifGap ?? 6
-                onClicked: ev => {
-                    if (ev.button === Qt.RightButton)
-                        Quiet.setEnabled(!Notifications.dnd);
-                    else
-                        ShellRegistry.toggleOnly(ShellRegistry.notificationCenter);
-                }
-
-                Item { // 18 px icon slot, like the other bar icons
-                    implicitWidth: Theme.iconSizes.bar ?? 18
-                    implicitHeight: implicitWidth
-                    LedDot {
-                        anchors.centerIn: parent
-                        visible: !Notifications.dnd
-                        active: Notifications.count > 0
-                    }
-
-                    Icon {
-                        anchors.centerIn: parent
-                        visible: Notifications.dnd
-                        name: "do_not_disturb_on"
-                        size: Theme.iconSizes.bar ?? 18
-                        fill: 1
-                        color: Theme.color.accent
-                    }
-                }
-
-                Text {
-                    text: String(Notifications.count)
-                    textFormat: Text.PlainText
-                    color: Notifications.dnd ? Theme.color.textMuted : Theme.color.text
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                    font.features: ({ "tnum": 1 })
-                    lineHeight: 1.0
-                    renderType: Text.NativeRendering
-                }
-            }
-        }
-    }
+    // Set after each layout instead of read from it: the display takes room in that same layout.
+    property bool _volumePlaced: true
+    onLayoutChanged: _volumePlaced = !!layout.items.volume
 }

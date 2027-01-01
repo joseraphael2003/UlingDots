@@ -38,7 +38,7 @@ ColumnLayout {
                 Text {
                     text: Audio.muted ? "MUTE" : `${Audio.volumePercent}%`
                     textFormat: Text.PlainText
-                    color: Audio.muted ? Theme.color.error : Theme.color.textSecondary
+                    color: Audio.muted ? Theme.color.errorText : Theme.color.textSecondary
                     font.family: Theme.font.mono
                     font.pixelSize: Theme.fontSizes.mono.body ?? 12
                     font.features: ({ "tnum": 1 })
@@ -141,7 +141,7 @@ ColumnLayout {
             }
         }
 
-        DotSlider {
+        ValueSlider {
             Layout.fillWidth: true
             Layout.topMargin: 4
             rows: Theme.component.controlCenter?.sliderRowsSecondary ?? 2
@@ -181,7 +181,7 @@ ColumnLayout {
                 visible: Audio.sourceReady
                 text: Audio.sourceMuted ? "MUTE" : `${Audio.sourceVolumePercent}%`
                 textFormat: Text.PlainText
-                color: Audio.sourceMuted ? Theme.color.error : Theme.color.textSecondary
+                color: Audio.sourceMuted ? Theme.color.errorText : Theme.color.textSecondary
                 font.family: Theme.font.mono
                 font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                 font.features: ({ "tnum": 1 })
@@ -261,7 +261,7 @@ ColumnLayout {
             }
         }
 
-        DotSlider {
+        ValueSlider {
             visible: Audio.sourceReady
             Layout.fillWidth: true
             Layout.topMargin: 4
@@ -353,7 +353,7 @@ ColumnLayout {
                     Text {
                         text: streamItem.isMuted ? "MUTE" : `${Math.round(streamItem.vol * 100)}%`
                         textFormat: Text.PlainText
-                        color: streamItem.isMuted ? Theme.color.error : Theme.color.text
+                        color: streamItem.isMuted ? Theme.color.errorText : Theme.color.text
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.body ?? 12
                         font.features: ({ "tnum": 1 })
@@ -369,7 +369,7 @@ ColumnLayout {
                     }
                 }
 
-                DotSlider {
+                ValueSlider {
                     Layout.fillWidth: true
                     rows: Theme.component.controlCenter?.sliderRowsSecondary ?? 2
                     value: streamItem.vol

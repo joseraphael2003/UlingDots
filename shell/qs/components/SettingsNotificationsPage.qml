@@ -14,6 +14,13 @@ ColumnLayout {
     property var _appOrderSnapshot: []
 
     readonly property var schedule: Settings.quietSchedule
+    readonly property string tomorrowLabel: "Until " + TimeFormat.time(new Date(2026, 0, 1, 7, 0, 0), false, false)
+    readonly property var quickDurations: [
+        { id: "30m", label: "30m" },
+        { id: "1h", label: "1h" },
+        { id: "tomorrow", label: tomorrowLabel },
+        { id: "indefinite", label: "Until off" }
+    ]
     readonly property var displayedApps: {
         const query = filterText.trim().toLowerCase();
         const source = _appOrderSnapshot;
@@ -100,7 +107,6 @@ ColumnLayout {
 
     SettingsError { message: Notifications.loadError }
     SettingsError { message: Quiet.loadError }
-    SettingsError { message: scheduleEditor.errorText }
 
     SettingsSection {
         title: "Quiet"
@@ -119,11 +125,38 @@ ColumnLayout {
         }
 
         SettingsRow {
-            label: "Schedule Quiet"
+            label: "Quick duration"
+
+            RowLayout {
+                spacing: root.metrics.navGap ?? 4
+
+                Repeater {
+                    model: root.quickDurations
+
+                    delegate: SettingsAction {
+                        required property var modelData
+                        readonly property bool isActive: Quiet.active && Quiet.mode === modelData.id
+
+                        text: modelData.label
+                        active: isActive
+                        enabled: !SettingsSystem.confirming
+                        onClicked: {
+                            if (isActive)
+                                Quiet.setEnabled(false);
+                            else
+                                Quiet.setMode(modelData.id);
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
+            label: "Schedule"
             note: scheduleEditor.summary
 
             SettingsSwitch {
-                label: "Schedule Quiet"
+                label: "Schedule"
                 checked: !!root.schedule.enabled
                 enabled: root.controlsEnabled
                 onToggled: next => scheduleEditor.saveSchedule({ enabled: next })
@@ -133,11 +166,13 @@ ColumnLayout {
         QuietScheduleEditor {
             id: scheduleEditor
             Layout.fillWidth: true
+            visible: !!root.schedule.enabled
             controlsEnabled: root.controlsEnabled
         }
 
         SettingsRow {
-            label: "Allow critical alerts during Quiet"
+            label: "Critical alerts"
+            note: "Allow urgent alerts during Quiet"
 
             SettingsSwitch {
                 label: "Allow critical alerts during Quiet"

@@ -13,15 +13,14 @@ import qs.modules
 Singleton {
     id: root
 
-    readonly property bool pillVisible: ShellRegistry.islandInstances.some(island => island.statsShown)
+    readonly property bool pillVisible: ShellRegistry.islandInstances.some(bar => ["cpu", "gpu", "ram", "network"].some(bar.shows))
     property bool popupVisible: false
     property bool widgetVisible: false // set by DesktopWidgets
     readonly property bool detailVisible: popupVisible || widgetVisible
     readonly property bool active: pillVisible || detailVisible
-    // GPU and network are shown in detail views and in the full pill, not the compact pill.
-    readonly property bool fullPillVisible: ShellRegistry.islandInstances.some(island => island.statsShown && !island.statsCompact)
-    readonly property bool gpuWanted: detailVisible || fullPillVisible
-    readonly property bool netWanted: detailVisible || fullPillVisible
+    readonly property bool pillNetVisible: ShellRegistry.islandInstances.some(bar => bar.shows("network"))
+    readonly property bool gpuWanted: detailVisible || ShellRegistry.islandInstances.some(bar => bar.shows("gpu"))
+    readonly property bool netWanted: detailVisible || pillNetVisible
     readonly property int cadenceMs: detailVisible ? 1000 : 2000
 
     property string procSortMode: "ram" // "ram" | "cpu"
@@ -104,8 +103,8 @@ Singleton {
     property real netUpBps: 0
     property string netDownLabel: "0 B/s"
     property string netUpLabel: "0 B/s"
-    readonly property string pillNetDownLabel: fullPillVisible ? _fmtPillRate(netDownBps) : ""
-    readonly property string pillNetUpLabel: fullPillVisible ? _fmtPillRate(netUpBps) : ""
+    readonly property string pillNetDownLabel: pillNetVisible ? _fmtPillRate(netDownBps) : ""
+    readonly property string pillNetUpLabel: pillNetVisible ? _fmtPillRate(netUpBps) : ""
 
     // Fixed-length histories for dot sparklines
     readonly property int historyLen: Theme.component.sysMonitor?.sparkCols ?? 62
@@ -210,6 +209,9 @@ Singleton {
     function setProcSortMode(mode) {
         setProcSort(mode);
     }
+
+    // At start, not once a stat is visible: the GPU item stays hidden until a GPU has been found.
+    Component.onCompleted: _ensureDiscovery()
 
     function _ensureDiscovery() {
         if (_discovered || discoveryProc.running)
@@ -319,7 +321,6 @@ Singleton {
 
     onActiveChanged: {
         if (active) {
-            _ensureDiscovery();
             _initialFastDeltaDone = false;
             sampleNow();
             sampleTimer.restart();

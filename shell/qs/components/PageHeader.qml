@@ -76,8 +76,8 @@ RowLayout {
         text: root.title
         textFormat: Text.PlainText
         color: Theme.color.text
-        font.family: Theme.font.ui
-        font.pixelSize: Theme.fontSizes.ui.title ?? 15
+        font.family: Theme.font.hero
+        font.pixelSize: Theme.fontSizes.heading
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         lineHeight: 1.0

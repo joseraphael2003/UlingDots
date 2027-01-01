@@ -3,30 +3,71 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Design tokens, read live from shell/tokens.json (the single source of truth).
-// Edit tokens.json and the shell picks the change up without a restart.
+import "themeResolver.js" as Resolver
+
+// The theme in use: shell/tokens.json (the single source of truth, read live) with the user's
+// choices merged in. scripts/theme.py resolves the same for everything outside the shell.
 Singleton {
     id: root
 
-    // Parsed tokens.json; empty object until the file has loaded.
-    property var t: ({})
+    // Parsed tokens.json with the whole catalogue (schemes, surfaces, typography).
+    property var _tokens: null
+    // Settings binds the user's choices here (Theme must not import Settings: Settings reads Theme).
+    property var choices: ({})
+    // #RRGGBB of the wallpaper, for the wallpaper surface style.
+    property string wallpaperTint: ""
+    // The theme being edited, shown before it is saved.
+    property var themeDraft: null
+    readonly property string customName: _custom?.name ?? ""
+    property var _custom: null // content of the custom theme file in use, checked by the resolver
+    readonly property var _resolved: _tokens
+        ? Resolver.resolve(_tokens, Object.assign({}, choices, { theme: themeDraft ?? _custom, tint: wallpaperTint || null }), Qt.fontFamilies()) : ({})
+    // Resolved tokens; empty object until the file has loaded. Compared as text, so an unrelated
+    // settings change does not make the whole shell re-evaluate.
+    readonly property string _text: JSON.stringify(_resolved)
+    readonly property var t: JSON.parse(_text)
     readonly property bool ready: t.color !== undefined
 
-    // Accent override: Settings binds this to the saved preset id (Theme must not import Settings:
-    // Settings reads Theme). Everything that reads Theme.color.accent / textOnAccent follows live.
-    property string accentPresetId: ""
+    // dots | segmented | level: how meters, sliders, graphs and glyphs are drawn.
+    readonly property string style: choices.style ?? "dots"
+    readonly property string mode: t.mode ?? "dark"
+    readonly property string scheme: t.scheme ?? "dark"
     property real textScale: 1
     property bool reducedMotion: false
-    readonly property var accentPresets: t.color?.accentPresets ?? []
-    readonly property var activeAccentPreset: {
-        const list = accentPresets;
-        const found = list.find(p => p.id === accentPresetId);
-        if (found)
-            return found;
-        return list.length > 0 ? list[0] : { id: "blue", name: "Electric Blue", accent: t.color?.accent, onAccent: t.color?.onAccent };
+
+    // The catalogue, for the pages that offer it and for validating saved choices.
+    readonly property var schemes: _tokens?.schemes ?? ({})
+    readonly property var surfaces: _tokens?.surfaces ?? ({})
+    readonly property var typographies: _tokens?.typography ?? ({})
+    readonly property var accentPresets: schemes[scheme]?.accents ?? []
+    readonly property var activeAccentPreset: t.accentPreset ?? null
+    readonly property string accentHex: t.color?.accent ?? ""
+
+    // Resolved tokens for other choices (previews of schemes, accents and styles).
+    function preview(overrides) {
+        return _tokens ? Resolver.resolve(_tokens, Object.assign({}, choices, { theme: themeDraft ?? _custom, tint: wallpaperTint || null }, overrides), Qt.fontFamilies()) : ({});
     }
-    readonly property string accentHex: activeAccentPreset?.accent ?? t.color?.accent ?? ""
-    readonly property string textOnAccentHex: activeAccentPreset?.onAccent ?? t.color?.onAccent ?? ""
+
+    // Preset of `schemeId` closest in hue to the accent in use.
+    function nearestAccentId(schemeId: string): string {
+        const scheme = schemes[schemeId];
+        return scheme && t.accentPreset ? Resolver.nearestAccent(scheme, t.accentPreset).id : "";
+    }
+
+    function contrast(a: string, b: string): real {
+        return Resolver.contrast(Resolver.rgb(a), Resolver.rgb(b));
+    }
+
+    // The colour with only its lightness moved, just far enough for 4.5:1 on every background.
+    function readable(value: string, backgrounds, dark: bool): string {
+        return Resolver.readable(value, backgrounds.map(Resolver.rgb), dark);
+    }
+
+    function dump(): string {
+        const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === "object"
+            ? Object.keys(v).sort().reduce((out, k) => Object.assign(out, { [k]: sorted(v[k]) }), {}) : v;
+        return JSON.stringify(sorted(t), null, 2);
+    }
 
     // Alpha channel of an "rgba(r,g,b,a)" token (1 for rgb()/hex, `fallback` when unparsable).
     function alphaOf(value, fallback) {
@@ -59,20 +100,33 @@ Singleton {
         return [e[0], e[1], e[2], e[3], 1, 1];
     }
 
+    property bool lensLoaded: false // set by SettingsSystem: Hyprland has the glass plugin loaded
+    readonly property bool lens: lensLoaded && !!t.glass
+
     readonly property QtObject color: QtObject {
         readonly property color well: root.c(root.t.color?.well)
         readonly property color surface: root.c(root.t.color?.surface)
         readonly property color surfaceShell: root.c(root.t.color?.surfaceShell)
+        // Cards and pills on layers with a lens (hypr/glass.lua). The lens keeps text readable, so
+        // the fill can be thin; without it these are surface and surfaceShell.
+        readonly property color panel: root.lens ? Qt.alpha(surface, root.t.glass.fill.surface) : surface
+        readonly property color panelShell: root.lens ? Qt.alpha(surfaceShell, root.t.glass.fill.shell) : surfaceShell
         readonly property color tile: root.c(root.t.color?.tile)
         readonly property color hover: root.c(root.t.color?.hover)
         readonly property color textMuted: root.c(root.t.color?.textMuted)
         readonly property color textSecondary: root.c(root.t.color?.textSecondary)
         readonly property color text: root.c(root.t.color?.text)
-        readonly property color accent: root.c(root.accentHex)
-        readonly property color textOnAccent: root.c(root.textOnAccentHex)   // not "onAccent": QML reads on<Name> as a signal handler
+        readonly property color accent: root.c(root.t.color?.accent)
+        readonly property color accentHover: root.c(root.t.color?.accentHover)
+        readonly property color textOnAccent: root.c(root.t.color?.onAccent)   // not "onAccent": QML reads on<Name> as a signal handler
         readonly property color success: root.c(root.t.color?.success)
         readonly property color warning: root.c(root.t.color?.warning)
         readonly property color error: root.c(root.t.color?.error)
+        // Coloured text: the same colours, only as light or dark as reading needs. Never for fills or icons.
+        readonly property color accentText: root.c(root.t.color?.accentText)
+        readonly property color successText: root.c(root.t.color?.successText)
+        readonly property color warningText: root.c(root.t.color?.warningText)
+        readonly property color errorText: root.c(root.t.color?.errorText)
         readonly property var aiUsage: ({
             claude: root.c(root.t.color?.aiUsage?.claude),
             codex: root.c(root.t.color?.aiUsage?.codex),
@@ -94,10 +148,17 @@ Singleton {
     }
 
     readonly property QtObject font: QtObject {
-        readonly property string display: root.t.font?.display?.family ?? "Uling Dots"
+        readonly property string hero: root.t.font?.hero?.family ?? "Space Grotesk"
         readonly property string ui: root.t.font?.ui?.family ?? "Space Grotesk"
         readonly property string mono: root.t.font?.mono?.family ?? "Space Mono"
+        readonly property string numeral: root.t.font?.numeral?.family ?? "Uling Dots"
         readonly property string icon: root.t.icon?.family ?? "Material Symbols Rounded"
+    }
+
+    // Hero numbers (clocks, temperatures, timers). Uling Dots needs bold below 24 px to stay legible.
+    readonly property string numeralFamily: font.numeral
+    function numeralWeight(size: real, family: var): int {
+        return (family || font.numeral) !== "Uling Dots" ? Font.Medium : size < 24 ? Font.Bold : Font.Normal;
     }
 
     // Raw token groups for everything else (sizes, radii, layout, motion, dots, component).
@@ -128,9 +189,11 @@ Singleton {
     readonly property var fontSizes: ({
         ui: _scaled(t.font?.ui?.sizes ?? {}),
         mono: _scaled(t.font?.mono?.sizes ?? {}),
-        display: t.font?.displaySizes ?? {}
+        display: t.font?.displaySizes ?? {},
+        heading: Math.round((t.font?.hero?.title ?? t.font?.ui?.sizes?.title ?? 15) * textScale) // popup titles, in font.hero
     })
     readonly property var iconSizes: t.icon?.sizes ?? ({})
+    readonly property int iconWeight: choices.symbols === "bold" ? (t.icon?.boldWeight ?? 600) : (t.icon?.axes?.wght ?? 400)
 
     FileView {
         path: Quickshell.shellDir + "/../tokens.json"
@@ -138,11 +201,33 @@ Singleton {
         onFileChanged: reload()
         onLoaded: {
             try {
-                root.t = JSON.parse(text());
+                const parsed = JSON.parse(text());
+                Resolver.resolve(parsed, {});
+                root._tokens = parsed;
             } catch (e) {
-                console.warn("Theme: tokens.json is not valid JSON, keeping previous tokens:", e);
+                console.warn("Theme: tokens.json is not valid, keeping previous tokens:", e);
             }
         }
         onLoadFailed: err => console.warn("Theme: cannot read tokens.json:", err)
+    }
+
+    // A custom theme (~/.config/uling-dots/themes/<id>.json). A missing or broken file falls back
+    // to the chosen scheme.
+    readonly property string _customId: /^[a-z0-9-]{1,40}$/.test(choices.theme ?? "") ? choices.theme : ""
+    on_CustomIdChanged: if (!_customId) _custom = null
+
+    FileView {
+        path: root._customId ? Quickshell.env("HOME") + "/.config/uling-dots/themes/" + root._customId + ".json" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root._custom = text().length <= 65536 ? JSON.parse(text()) : null;
+            } catch (e) {
+                root._custom = null;
+            }
+        }
+        onLoadFailed: root._custom = null
     }
 }

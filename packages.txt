@@ -9,10 +9,10 @@
 hyprland                           Compositor; version 0.57 or newer is required.
 lua                                Lua runtime for Hyprland's config.
 uwsm                               Session manager; starts the desktop from a login entry.
-gcc                                Builds the Hyprland title-bar plugins (every window floats).
-make                               Builds the Hyprland title-bar plugins.
+gcc                                Builds the Hyprland plugins (title bars, glass edges).
+make                               Builds the Hyprland plugins.
 pkgconf                            Reads Hyprland build flags for the plugins.
-git                                Fetches the hyprland-plugins source for the title bars.
+git                                Fetches the source of the title-bar and glass plugins.
 quickshell                         Desktop shell runtime.
 qt6-base                           Qt 6 runtime for Quickshell.
 qt6-declarative                    Qt 6 QML engine for Quickshell.
@@ -72,6 +72,9 @@ python-recurring-ical-events       Expands recurring events.
 [Google calendar]
 python-google-auth-oauthlib        Google sign-in for Google calendars.
 python-google-api-python-client    Google Calendar API access.
+
+[colour picker]
+hyprpicker                         Picks a colour from the screen in Settings > Appearance.
 
 [image clipboard]
 imagemagick                        Thumbnails for copied images.

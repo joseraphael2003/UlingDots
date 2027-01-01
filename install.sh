@@ -15,6 +15,23 @@ HYPR_TARGET="$INSTALL/hypr"
 UWSM_LINK="$HOME/.config/uwsm"
 UWSM_TARGET="$INSTALL/hypr/uwsm"
 FONTS_DIR="$HOME/.local/share/fonts/uling-dots"
+FONT_DIR="$INSTALL/shell/assets/fonts"
+FONT_FILES=(
+    'bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf'
+    'chakrapetch/ChakraPetch-Medium.ttf'
+    'chakrapetch/ChakraPetch-Regular.ttf'
+    'instrumentsans/InstrumentSans[wdth,wght].ttf'
+    'instrumentserif/InstrumentSerif-Regular.ttf'
+    'monaspace-xenon/Monaspace Xenon Var.ttf'
+    'overpassmono/OverpassMono[wght].ttf'
+    'saira/Saira[wdth,wght].ttf'
+    'sometypemono/SometypeMono[wght].ttf'
+    'splinesans/SplineSans[wght].ttf'
+    'space-grotesk/SpaceGrotesk-Regular.otf'
+    'space-mono/SpaceMono-Regular.otf'
+    'uling-dots/UlingDots-Bold.otf'
+    'uling-dots/UlingDots-Regular.otf'
+)
 DESKTOP_ENTRY="$HOME/.local/share/applications/uling-dots-settings.desktop"
 SERVICE_MENU_DIR="$HOME/.local/share/kio/servicemenus"
 SERVICE_MENU="$SERVICE_MENU_DIR/uling-dots-wallpaper.desktop"
@@ -416,11 +433,11 @@ hash_dir() {
 text_hash() { printf '%s\n' "$1" | sha256sum | cut -d' ' -f1; }
 
 fonts_desired_hash() {
+    local rel
     {
-        printf 'F ./SpaceGrotesk-Regular.otf %s\n' "$(hash_file "$INSTALL/shell/assets/fonts/space-grotesk/SpaceGrotesk-Regular.otf")"
-        printf 'F ./SpaceMono-Regular.otf %s\n' "$(hash_file "$INSTALL/shell/assets/fonts/space-mono/SpaceMono-Regular.otf")"
-        printf 'F ./UlingDots-Bold.otf %s\n' "$(hash_file "$INSTALL/shell/assets/fonts/uling-dots/UlingDots-Bold.otf")"
-        printf 'F ./UlingDots-Regular.otf %s\n' "$(hash_file "$INSTALL/shell/assets/fonts/uling-dots/UlingDots-Regular.otf")"
+        for rel in "${FONT_FILES[@]}"; do
+            printf 'F ./%s %s\n' "${rel##*/}" "$(hash_file "$FONT_DIR/$rel")"
+        done
     } | LC_ALL=C sort | sha256sum | cut -d' ' -f1
 }
 
@@ -520,12 +537,11 @@ plan_hook() {
 }
 
 check_sources() {
-    local f
+    local f rel
+    for rel in "${FONT_FILES[@]}"; do
+        [[ -f $FONT_DIR/$rel ]] || die "Missing $FONT_DIR/$rel; is this a complete UlingDots clone?"
+    done
     for f in \
-        "$INSTALL/shell/assets/fonts/uling-dots/UlingDots-Regular.otf" \
-        "$INSTALL/shell/assets/fonts/uling-dots/UlingDots-Bold.otf" \
-        "$INSTALL/shell/assets/fonts/space-grotesk/SpaceGrotesk-Regular.otf" \
-        "$INSTALL/shell/assets/fonts/space-mono/SpaceMono-Regular.otf" \
         "$INSTALL/shell/assets/icons/uling-dots-settings.svg" \
         "$INSTALL/shell/assets/wallpaper/uling-dots.png" \
         "$INSTALL/shell/qs/run.sh" \
@@ -710,7 +726,7 @@ sync_file_content() { # path mode content record
 }
 
 sync_fonts() {
-    local path=$FONTS_DIR backup="" tmp hash parent
+    local path=$FONTS_DIR backup="" tmp hash parent rel
     local action=${PLAN[$path]:-leave}
     case $action in
         skip) say "Fonts already installed: $path"; return 0 ;;
@@ -730,10 +746,9 @@ sync_fonts() {
     fi
     tmp=$(mktemp -d -- "$parent/.uling-dots-fonts.XXXXXX") || die "Cannot write to $parent."
     TMP_PATHS+=("$tmp")
-    install -m 644 -- "$INSTALL/shell/assets/fonts/uling-dots/UlingDots-Regular.otf" "$tmp/"
-    install -m 644 -- "$INSTALL/shell/assets/fonts/uling-dots/UlingDots-Bold.otf" "$tmp/"
-    install -m 644 -- "$INSTALL/shell/assets/fonts/space-grotesk/SpaceGrotesk-Regular.otf" "$tmp/"
-    install -m 644 -- "$INSTALL/shell/assets/fonts/space-mono/SpaceMono-Regular.otf" "$tmp/"
+    for rel in "${FONT_FILES[@]}"; do
+        install -m 644 -- "$FONT_DIR/$rel" "$tmp/"
+    done
     hash=$(hash_dir "$tmp")
     if [[ $action == update ]]; then
         rm -rf -- "$path"
@@ -904,7 +919,7 @@ is_fixed_item_path() {
 clean_plugin_artifacts() {
     local f cache
     if [[ -d $LIB_DIR && ! -L $LIB_DIR ]]; then
-        for f in "$LIB_DIR"/hyprbars-*.so "$LIB_DIR"/x11-titlebar-drag-*.so; do
+        for f in "$LIB_DIR"/hyprbars-*.so "$LIB_DIR"/x11-titlebar-drag-*.so "$LIB_DIR"/hyprglass-*.so; do
             if [[ -e $f || -L $f ]]; then
                 rm -f -- "$f"
                 say "Removed plugin: $f"
@@ -912,7 +927,7 @@ clean_plugin_artifacts() {
         done
     fi
     if [[ -d $CACHE_DIR && ! -L $CACHE_DIR ]]; then
-        for cache in "$CACHE_DIR/hyprbars" "$CACHE_DIR/x11-titlebar-drag" "$CACHE_DIR/quickshell"; do
+        for cache in "$CACHE_DIR/hyprbars" "$CACHE_DIR/x11-titlebar-drag" "$CACHE_DIR/hyprglass" "$CACHE_DIR/quickshell"; do
             if [[ -e $cache || -L $cache ]]; then
                 rm -rf -- "$cache"
                 say "Removed build cache: $cache"

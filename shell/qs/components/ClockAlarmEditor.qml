@@ -234,7 +234,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             text: "Use HH:MM (00:00–23:59)"
-            color: Theme.color.error
+            color: Theme.color.errorText
             font.family: Theme.font.ui
             font.pixelSize: Theme.fontSizes.ui.caption ?? 11
             wrapMode: Text.Wrap

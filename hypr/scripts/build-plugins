@@ -5,4 +5,5 @@ dir="$(dirname "$(realpath "$0")")"
 rc=0
 "$dir/build-hyprbars" || rc=1
 "$dir/build-x11-titlebar-drag" || rc=1
+"$dir/build-hyprglass" || :
 exit $rc

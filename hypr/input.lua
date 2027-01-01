@@ -9,6 +9,8 @@ hl.config({
         -- picks stick even though the cursor stays put (cursor.no_warps). Scrolling still
         -- goes to the window under the cursor.
         follow_mouse = 2,
+        -- Nor when a window under it is raised or lowered.
+        float_switch_override_focus = 0,
 
         -- Flat acceleration profile for the mouse.
         accel_profile = "flat",

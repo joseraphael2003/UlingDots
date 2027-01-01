@@ -146,10 +146,10 @@ PanelWindow {
                     width: toastSlot.width
                     implicitHeight: cardRow.implicitHeight + root.toastPad * 2
                     radius: Theme.radius.outer ?? 20
-                    color: Theme.color.surface
+                    color: Theme.color.panel
                     border.width: Theme.hairlineWidth
                     border.color: toastSlot.isCritical
-                        ? Theme.c(Theme.component.toast?.criticalBorder ?? "rgba(255,59,48,0.35)")
+                        ? Theme.c(Theme.component.toast?.criticalBorder)
                         : Theme.color.hairline
 
                     // Soft critical red wash over surface without nesting cards.
@@ -157,7 +157,7 @@ PanelWindow {
                         anchors.fill: parent
                         visible: toastSlot.isCritical
                         radius: parent.radius
-                        color: Theme.c(Theme.component.toast?.criticalFill ?? "rgba(255,59,48,0.08)")
+                        color: Theme.c(Theme.component.toast?.criticalFill)
                     }
 
                     // Card click invokes default action if advertised, else hides toast.
@@ -300,24 +300,16 @@ PanelWindow {
                                     Layout.fillWidth: true
                                     implicitHeight: progressGrid.implicitHeight + 6
 
-                                    DotGrid {
+                                    Meter {
                                         id: progressGrid
                                         anchors.verticalCenter: parent.verticalCenter
                                         anchors.left: parent.left
-                                        readonly property real p: Theme.dots.specs?.bar?.pitch ?? 4
-                                        readonly property real s: Theme.dots.specs?.bar?.size ?? 2
-                                        readonly property int litCols: Math.round((toastSlot.progressPct / 100) * cols)
-                                        cols: Math.max(12, Math.floor((Math.max(48, progressTrack.width) - s) / p) + 1)
+                                        width: Math.max(48, progressTrack.width)
                                         rows: Theme.component.toast?.progressRows ?? 2
-                                        pitch: p
-                                        dotSize: s
-                                        round: false
-                                        revision: toastSlot.progressPct + cols * 1000
-                                        lit: (x, y) => {
-                                            if (x >= litCols)
-                                                return 0;
-                                            return x === litCols - 1 ? 2 : 1;
-                                        }
+                                        pitch: Theme.dots.specs?.bar?.pitch ?? 4
+                                        dotSize: Theme.dots.specs?.bar?.size ?? 2
+                                        tip: true
+                                        value: Math.max(0, Math.min(1, toastSlot.progressPct / 100))
                                     }
                                 }
 

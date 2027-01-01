@@ -252,15 +252,19 @@ Singleton {
         onLoaded: root.keepAwake = text().trim() === "1"
     }
 
+    // Both locks hold `cat` on our stdin pipe, not `sleep infinity`: the pipe closes when the
+    // shell stops or crashes, so a lock never outlives it.
     Process {
         id: inhibitProc
         running: root.keepAwake
-        command: ["systemd-inhibit", "--what=sleep", "--who=UlingDots", "--why=Keep Awake", "sleep", "infinity"]
+        stdinEnabled: true
+        command: ["systemd-inhibit", "--what=sleep", "--who=UlingDots", "--why=Keep Awake", "cat"]
     }
 
     Process {
         id: lidInhibitProc
         running: root.inhibitLid
-        command: ["systemd-inhibit", "--what=handle-lid-switch", "--mode=block", "--who=UlingDots", "--why=Lid policy", "sleep", "infinity"]
+        stdinEnabled: true
+        command: ["systemd-inhibit", "--what=handle-lid-switch", "--mode=block", "--who=UlingDots", "--why=Lid policy", "cat"]
     }
 }

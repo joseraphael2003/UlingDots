@@ -305,7 +305,7 @@ Singleton {
     function isLive(screen, widget) {
         if (!enabled || editing || Windows.fullscreenScreens.includes(screen.name))
             return false;
-        const bar = Theme.component.settings?.titleBarHeight ?? 30;
+        const bar = SettingsSystem.windowMetrics?.barHeight ?? (Theme.component.settings?.titleBarHeight ?? 30);
         return !Windows.rects.some(r => r.screen === screen.name && r.x <= widget.x && r.y - bar <= widget.y
             && r.x + r.w >= widget.x + widget.width && r.y + r.h >= widget.y + widget.height);
     }

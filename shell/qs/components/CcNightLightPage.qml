@@ -71,7 +71,7 @@ ColumnLayout {
             }
         }
 
-        DotSlider {
+        ValueSlider {
             Layout.fillWidth: true
             rows: Theme.component.controlCenter?.sliderRowsPrimary ?? 3
             minValue: Display.minKelvin

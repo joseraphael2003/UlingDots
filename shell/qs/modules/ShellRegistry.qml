@@ -10,7 +10,22 @@ Singleton {
 
     property var dock: null
     property var islandsByScreen: ({})
-    property var popupOrigins: ({})
+    property var popupOrigins: ({}) // popup -> { screen, item } of the last click
+    // The bar items each popup belongs to.
+    readonly property var popupItems: ({
+        launcher: ["launcher"], clockPopup: ["clock"], calendarPopup: ["date"], weatherPopup: ["weather"],
+        sysMonitorPopup: ["cpu", "gpu", "ram", "network"], aiUsagePopup: ["aiUsage"], trayPopup: ["tray"]
+    })
+    // Sizes for islandLayout.js.
+    readonly property var islandMetrics: {
+        const island = Theme.layout.island ?? {};
+        const own = Theme.component.islands ?? {};
+        return {
+            gap: island.gap ?? 8, statGap: own.statGap ?? 3, divider: Theme.hairlineWidth,
+            pad: island.padX ?? 12, tightPad: island.rightPadX ?? 10, side: island.sideGap ?? 12,
+            islandGap: own.gap ?? 8, slack: own.slack ?? 16
+        };
+    }
     readonly property var islandInstances: Object.values(islandsByScreen)
     readonly property var primaryIslands: islandsFor(Config.resolvedPrimaryScreen)
 
@@ -27,21 +42,37 @@ Singleton {
         delete next[name];
         islandsByScreen = next;
     }
-    function popupScreen(slot, widget) {
-        const name = popupOrigins[slot];
-        return (name && Config.widgetOnScreen(widget, name) ? Quickshell.screens.find(screen => screen.name === name) : null)
-            ?? Config.widgetScreenObject(widget)
-            ?? Quickshell.screens.find(screen => screen.name === Config.resolvedPrimaryScreen);
+
+    // The screen it was last opened on while the bar there has its item, else the first with it.
+    function popupScreen(slot) {
+        const has = name => Config.islandsOn(name).some(island => popupItems[slot].some(item => island.items.includes(item)));
+        const connected = Quickshell.screens.map(screen => screen.name);
+        const names = [popupOrigins[slot]?.screen, Config.resolvedPrimaryScreen].concat(connected);
+        const name = names.find(name => connected.includes(name) && has(name)) ?? Config.resolvedPrimaryScreen;
+        return Quickshell.screens.find(screen => screen.name === name) ?? null;
     }
 
-    function toggleFromIsland(slot, screen) {
+    // The item the popup was opened from, else the first of its items that is shown; "" for none.
+    function popupItem(slot) {
+        const bar = islandsFor(popupScreen(slot)?.name ?? "");
+        return [popupOrigins[slot]?.item].concat(popupItems[slot]).find(item => bar?.layout.items[item]) ?? "";
+    }
+
+    // See TopIslands.anchorX.
+    function popupAnchorX(slot, fallback) {
+        const x = islandsFor(popupScreen(slot)?.name ?? "")?.anchorX(popupItem(slot)) ?? -1;
+        return x < 0 ? fallback : x;
+    }
+
+    // `item` only from the bar itself: opened from elsewhere the popup goes to its first item.
+    function toggleFromIsland(slot, screen, item) {
         const target = root[slot];
         if (!target)
             return;
         if (target.shown && target.screen !== screen)
             target.close();
-        if (screen && popupOrigins[slot] !== screen.name)
-            popupOrigins = Object.assign({}, popupOrigins, { [slot]: screen.name });
+        if (screen)
+            popupOrigins = Object.assign({}, popupOrigins, { [slot]: { screen: screen.name, item: item ?? "" } });
         toggleOnly(target);
     }
 
@@ -83,6 +114,12 @@ Singleton {
         if (hrs < 24)
             return `${hrs}H`;
         return `${Math.floor(hrs / 24)}D`;
+    }
+
+    // The next one to open it may not be an item of the bar.
+    function forgetPopupItem(slot) {
+        if (popupOrigins[slot]?.item)
+            popupOrigins = Object.assign({}, popupOrigins, { [slot]: { screen: popupOrigins[slot].screen, item: "" } });
     }
 
     function closeOthers(target) {

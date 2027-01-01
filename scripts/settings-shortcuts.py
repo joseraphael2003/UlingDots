@@ -380,6 +380,14 @@ def statement_end(toks, i, hi):
     return hi
 
 
+WORKSPACE_CALL = re.compile(r"^hl\.dsp\.(?:focus|window\.move)\(\s*\{(?=[^}]*\bworkspace\s*=)")
+
+
+def bind_group(dispatcher_lua):
+    """Workspace focus/move binds form the `workspaces` group; everything else is ungrouped."""
+    return "workspaces" if isinstance(dispatcher_lua, str) and WORKSPACE_CALL.match(dispatcher_lua.strip()) else ""
+
+
 def scan(source, toks, lo, hi, env, consts, dispatchers, ops):
     i = lo
     while i < hi:
@@ -433,6 +441,7 @@ def scan(source, toks, lo, hi, env, consts, dispatchers, ops):
                         "keys": keys, "canonical": canonical,
                         "description": KEYS.get(keys) or describe(action, dict(env, **consts)),
                         "locked": canonical in LOCKED_CANONICAL, "dispatcher_lua": lua,
+                        "group": bind_group(lua),
                         "opts_lua": source[toks[args[2][0]].start:toks[args[2][1] - 1].end] if len(args) > 2 else None,
                         "is_switcher": direction is not None, "switcher_dir": direction,
                     }, i))
@@ -469,5 +478,6 @@ def load_binds():
 
 
 if __name__ == "__main__":
-    print(json.dumps([{"keys": b["keys"], "description": b["description"], "locked": b["locked"]}
+    print(json.dumps([{"keys": b["keys"], "description": b["description"], "locked": b["locked"],
+                       "group": b["group"]}
                       for b in load_binds()]))

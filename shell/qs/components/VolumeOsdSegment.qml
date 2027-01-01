@@ -25,18 +25,15 @@ RowLayout {
         color: Audio.muted ? Theme.color.textMuted : Theme.color.text
     }
 
-    DotGrid {
+    Meter {
         cols: root.dotCount
         rows: 1
         pitch: Theme.dots.specs?.osd?.pitch ?? 5
         dotSize: Theme.dots.specs?.osd?.size ?? 3
         round: true
-        revision: Audio.volumePercent + (Audio.muted ? 10000 : 0)
-        lit: (x, y) => {
-            if (Audio.muted || x >= root.litCount)
-                return 0;
-            return x === root.litCount - 1 ? 2 : 1;
-        }
+        tip: true
+        hasData: !Audio.muted
+        value: Math.max(0, Math.min(1, Audio.volume))
     }
 
     Text {

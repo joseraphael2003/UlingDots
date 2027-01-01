@@ -222,7 +222,7 @@ PanelWindow {
             width: root.panelWidth
             height: 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true

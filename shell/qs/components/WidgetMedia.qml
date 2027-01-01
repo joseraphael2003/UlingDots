@@ -6,9 +6,8 @@ import qs.services
 import qs.modules
 
 // Desktop Media / Now Playing widget (1x1, 2x1).
-// EQ timer runs only while playing and live.
-// Click on body opens MediaPopup; right-click passes through.
-Rectangle {
+// EQ timer and progress bindings run strictly while playing and live.
+WidgetCard {
     id: root
 
     property string size: "2x1"
@@ -19,9 +18,8 @@ Rectangle {
     readonly property real pad: tok.pad ?? 14
     readonly property real innerGap: tok.innerGap ?? 8
     readonly property real tightGap: tok.tightGap ?? 4
-    readonly property real artSize: tok.mediaArtSize ?? 52
-    readonly property real playBtnSize: tok.mediaPlaySize ?? 28
-    readonly property real skipBtnSize: tok.mediaSkipSize ?? 24
+    readonly property real artSize: isWide ? (tok.mediaArtSize ?? 52) : (tok.mediaArtSizeSmall ?? 44)
+    readonly property real playBtnSize: isWide ? (tok.mediaPlaySizeWide ?? 30) : (tok.mediaPlaySize ?? 28)
     readonly property int eqCols: tok.mediaEqCols ?? 9
     readonly property int eqRows: tok.mediaEqRows ?? 5
     readonly property int eqMs: tok.mediaEqMs ?? 220
@@ -50,57 +48,45 @@ Rectangle {
         onTriggered: root.eqPhase = (root.eqPhase + 1) % 5
     }
 
-    radius: Theme.radius.outer ?? 20
-    color: Theme.color.surface
-    border.width: Theme.hairlineWidth
-    border.color: Theme.color.hairline
+    onClicked: root.openPopup()
 
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-        cursorShape: root.hasPlayer ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: root.openPopup()
-    }
-
-    // 1x1 compact layout
     ColumnLayout {
         anchors {
             fill: parent
             margins: root.pad
         }
-        visible: !root.isWide
-        spacing: root.tightGap
+        spacing: root.isWide ? 6 : 4
 
+        // Top row: album art + (meta/EQ when wide) + play button
         RowLayout {
             Layout.fillWidth: true
-            spacing: root.tightGap
+            spacing: root.isWide ? 10 : root.innerGap
 
             Item {
+                Layout.alignment: root.hasPlayer ? Qt.AlignVCenter : Qt.AlignTop
                 width: root.artSize
                 height: root.artSize
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.radius.tile ?? 12
+                    radius: root.isWide ? (Theme.radius.tile ?? 12) : 10
                     color: Theme.color.well
                     border.width: Theme.hairlineWidth
                     border.color: Theme.color.hairline
 
                     Icon {
                         anchors.centerIn: parent
-                        visible: artImgCompact.status !== Image.Ready
                         name: "music_note"
-                        size: Theme.iconSizes.control ?? 20
+                        size: root.isWide ? (Theme.iconSizes.page ?? 24) : (Theme.iconSizes.control ?? 20)
                         color: Theme.color.textMuted
                     }
                 }
 
                 Image {
-                    id: artImgCompact
+                    id: artImg
                     anchors.fill: parent
                     source: root.hasPlayer ? Media.artUrl : ""
-                    sourceSize: Qt.size(Math.ceil(width * (Screen.devicePixelRatio || 1)),
-                        Math.ceil(height * (Screen.devicePixelRatio || 1)))
+                    sourceSize: Qt.size(root.artSize * 2, root.artSize * 2)
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     smooth: true
@@ -109,157 +95,27 @@ Rectangle {
                 }
 
                 Rectangle {
-                    id: artMaskCompact
+                    id: artMask
                     anchors.fill: parent
-                    radius: Theme.radius.tile ?? 12
+                    radius: root.isWide ? (Theme.radius.tile ?? 12) : 10
                     visible: false
                     layer.enabled: true
                 }
 
                 MultiEffect {
                     anchors.fill: parent
-                    visible: artImgCompact.status === Image.Ready
-                    source: artImgCompact
+                    visible: artImg.status === Image.Ready
+                    source: artImg
                     maskEnabled: true
-                    maskSource: artMaskCompact
+                    maskSource: artMask
                 }
             }
 
-            Item { Layout.fillWidth: true }
-
-            Rectangle {
-                Layout.alignment: Qt.AlignBottom
-                width: root.playBtnSize
-                height: root.playBtnSize
-                radius: width / 2
-                color: {
-                    const hot = playMouseCompact.containsMouse && playMouseCompact.enabled;
-                    if (root.isPlaying)
-                        return hot ? Qt.lighter(Theme.color.accent, 1.1) : Theme.color.accent;
-                    return hot ? Theme.color.hover : Theme.color.tile;
-                }
-                border.width: root.isPlaying ? 0 : Theme.hairlineWidth
-                border.color: Theme.color.hairline
-                opacity: root.hasPlayer ? 1.0 : 0.45
-
-                Icon {
-                    anchors.centerIn: parent
-                    name: root.isPlaying ? "pause" : "play_arrow"
-                    size: Theme.iconSizes.menu ?? 16
-                    color: root.isPlaying ? Theme.color.textOnAccent : Theme.color.text
-                }
-
-                MouseArea {
-                    id: playMouseCompact
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton
-                    hoverEnabled: true
-                    enabled: root.hasPlayer && Media.canTogglePlaying
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: Media.togglePlaying()
-                }
-            }
-        }
-
-        Item { Layout.fillHeight: true }
-
-        Text {
-            Layout.fillWidth: true
-            elide: Text.ElideRight
-            maximumLineCount: 1
-            text: root.hasPlayer ? Media.title : "Nothing playing"
-            textFormat: Text.PlainText
-            color: root.hasPlayer ? Theme.color.text : Theme.color.textMuted
-            font.family: Theme.font.ui
-            font.pixelSize: Theme.fontSizes.ui.menu ?? 12
-            renderType: Text.NativeRendering
-        }
-
-        Text {
-            Layout.fillWidth: true
-            elide: Text.ElideRight
-            maximumLineCount: 1
-            text: root.hasPlayer ? (Media.artist || Media.identity) : "No player"
-            textFormat: Text.PlainText
-            color: Theme.color.textSecondary
-            font.family: Theme.font.ui
-            font.pixelSize: Theme.fontSizes.ui.caption ?? 11
-            renderType: Text.NativeRendering
-        }
-    }
-
-    // 2x1 wide layout
-    ColumnLayout {
-        anchors {
-            fill: parent
-            margins: root.pad
-        }
-        visible: root.isWide
-        spacing: root.innerGap
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: root.innerGap
-
-            // Album art
-            Item {
-                Layout.alignment: Qt.AlignVCenter
-                width: root.artSize
-                height: root.artSize
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.radius.tile ?? 12
-                    color: Theme.color.well
-                    border.width: Theme.hairlineWidth
-                    border.color: Theme.color.hairline
-
-                    Icon {
-                        anchors.centerIn: parent
-                        visible: artImgWide.status !== Image.Ready
-                        name: "music_note"
-                        size: Theme.iconSizes.control ?? 20
-                        color: Theme.color.textMuted
-                    }
-                }
-
-                Image {
-                    id: artImgWide
-                    anchors.fill: parent
-                    source: root.hasPlayer ? Media.artUrl : ""
-                    sourceSize: Qt.size(Math.ceil(width * (Screen.devicePixelRatio || 1)),
-                        Math.ceil(height * (Screen.devicePixelRatio || 1)))
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    smooth: true
-                    mipmap: true
-                    visible: false
-                }
-
-                Rectangle {
-                    id: artMaskWide
-                    anchors.fill: parent
-                    radius: Theme.radius.tile ?? 12
-                    visible: false
-                    layer.enabled: true
-                }
-
-                MultiEffect {
-                    anchors.fill: parent
-                    visible: artImgWide.status === Image.Ready
-                    source: artImgWide
-                    maskEnabled: true
-                    maskSource: artMaskWide
-                }
-            }
-
-            // Track info + EQ + transport
             ColumnLayout {
+                visible: root.isWide
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Layout.fillHeight: true
-                spacing: root.tightGap
+                spacing: 2
 
                 Text {
                     Layout.fillWidth: true
@@ -270,6 +126,8 @@ Rectangle {
                     color: root.hasPlayer ? Theme.color.text : Theme.color.textMuted
                     font.family: Theme.font.ui
                     font.pixelSize: Theme.fontSizes.ui.body ?? 13
+                    font.weight: Font.DemiBold
+                    lineHeight: 1.15
                     renderType: Text.NativeRendering
                 }
 
@@ -277,149 +135,160 @@ Rectangle {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     maximumLineCount: 1
-                    text: root.hasPlayer ? (Media.artist || Media.identity) : "Open a media player"
+                    text: root.hasPlayer ? (Media.artist || Media.identity) : "No player"
                     textFormat: Text.PlainText
                     color: Theme.color.textSecondary
                     font.family: Theme.font.ui
                     font.pixelSize: Theme.fontSizes.ui.caption ?? 11
+                    lineHeight: 1.15
                     renderType: Text.NativeRendering
                 }
 
-                Item { Layout.fillHeight: true }
+                Equalizer {
+                    Layout.topMargin: 2
+                    cols: root.eqCols
+                    rows: root.eqRows
+                    pitch: Theme.dots.specs?.bar?.pitch ?? 4
+                    dotSize: Theme.dots.specs?.bar?.size ?? 2
+                    active: root.hasPlayer
+                    playing: root.isPlaying
+                    phase: root.eqPhase
+                    fillColor: root.isPlaying ? Theme.color.accent : Theme.color.textMuted
+                    heightFn: root.eqHeight
+                }
+            }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: root.tightGap
+            Item {
+                visible: !root.isWide
+                Layout.fillWidth: true
+            }
 
-                    DotGrid {
-                        cols: root.eqCols
-                        rows: root.eqRows
-                        pitch: Theme.dots.specs?.bar?.pitch ?? 4
-                        dotSize: Theme.dots.specs?.bar?.size ?? 2
-                        round: false
-                        revision: root.isPlaying ? (root.eqPhase + 1) : 0
-                        accentColor: root.isPlaying ? Theme.color.accent : Theme.color.textMuted
-                        lit: (x, y) => {
-                            if (!root.hasPlayer)
-                                return 0;
-                            const h = root.eqHeight(x, root.eqPhase, root.isPlaying);
-                            return (root.eqRows - y) <= h ? 1 : 0;
-                        }
-                    }
+            Rectangle {
+                Layout.alignment: root.isWide ? Qt.AlignVCenter : Qt.AlignTop
+                width: root.playBtnSize
+                height: root.playBtnSize
+                radius: Theme.radius.pill ?? 999
+                color: {
+                    const hot = playMouse.containsMouse && root.hasPlayer && Media.canTogglePlaying;
+                    if (root.isPlaying)
+                        return hot ? Theme.color.accentHover : Theme.color.accent;
+                    return hot ? Theme.color.hover : Theme.color.tile;
+                }
+                border.width: root.isPlaying ? 0 : Theme.hairlineWidth
+                border.color: Theme.color.hairline
+                opacity: root.hasPlayer && Media.canTogglePlaying ? 1.0 : 0.45
 
-                    Item { Layout.fillWidth: true }
+                Icon {
+                    anchors.centerIn: parent
+                    name: root.isPlaying ? "pause" : "play_arrow"
+                    size: Theme.iconSizes.menu ?? 16
+                    fill: 1
+                    color: root.isPlaying ? Theme.color.textOnAccent : Theme.color.text
+                }
 
-                    // Prev
-                    Rectangle {
-                        width: root.skipBtnSize
-                        height: root.skipBtnSize
-                        radius: Theme.radius.control ?? 8
-                        color: (prevMouse.containsMouse && prevMouse.enabled) ? Theme.color.hover : "transparent"
-                        opacity: (root.hasPlayer && Media.canGoPrevious) ? 1.0 : 0.4
-
-                        Icon {
-                            anchors.centerIn: parent
-                            name: "skip_previous"
-                            size: Theme.iconSizes.menu ?? 16
-                            color: Theme.color.text
-                        }
-
-                        MouseArea {
-                            id: prevMouse
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
-                            hoverEnabled: true
-                            enabled: root.hasPlayer && Media.canGoPrevious
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: Media.previous()
-                        }
-                    }
-
-                    // Play / Pause
-                    Rectangle {
-                        width: root.playBtnSize
-                        height: root.playBtnSize
-                        radius: width / 2
-                        color: {
-                            const hot = playMouseWide.containsMouse && playMouseWide.enabled;
-                            if (root.isPlaying)
-                                return hot ? Qt.lighter(Theme.color.accent, 1.1) : Theme.color.accent;
-                            return hot ? Theme.color.hover : Theme.color.tile;
-                        }
-                        border.width: root.isPlaying ? 0 : Theme.hairlineWidth
-                        border.color: Theme.color.hairline
-                        opacity: root.hasPlayer ? 1.0 : 0.45
-
-                        Icon {
-                            anchors.centerIn: parent
-                            name: root.isPlaying ? "pause" : "play_arrow"
-                            size: Theme.iconSizes.menu ?? 16
-                            color: root.isPlaying ? Theme.color.textOnAccent : Theme.color.text
-                        }
-
-                        MouseArea {
-                            id: playMouseWide
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
-                            hoverEnabled: true
-                            enabled: root.hasPlayer && Media.canTogglePlaying
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: Media.togglePlaying()
-                        }
-                    }
-
-                    // Next
-                    Rectangle {
-                        width: root.skipBtnSize
-                        height: root.skipBtnSize
-                        radius: Theme.radius.control ?? 8
-                        color: (nextMouse.containsMouse && nextMouse.enabled) ? Theme.color.hover : "transparent"
-                        opacity: (root.hasPlayer && Media.canGoNext) ? 1.0 : 0.4
-
-                        Icon {
-                            anchors.centerIn: parent
-                            name: "skip_next"
-                            size: Theme.iconSizes.menu ?? 16
-                            color: Theme.color.text
-                        }
-
-                        MouseArea {
-                            id: nextMouse
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
-                            hoverEnabled: true
-                            enabled: root.hasPlayer && Media.canGoNext
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: Media.next()
-                        }
-                    }
+                MouseArea {
+                    id: playMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: root.hasPlayer && Media.canTogglePlaying
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: Media.togglePlaying()
                 }
             }
         }
 
-        // Bottom dot progress bar (holds revision while not live; paints once at start)
-        DotGrid {
-            id: mediaProgress
+        Item { Layout.fillHeight: true }
+
+        // 1x1 Title + artist
+        ColumnLayout {
+            visible: !root.isWide
             Layout.fillWidth: true
-            Layout.preferredWidth: 0
-            implicitWidth: 0
-            cols: Math.max(1, Math.floor(width / pitch))
-            rows: root.progressRows
-            pitch: Theme.dots.specs?.bar?.pitch ?? 4
-            dotSize: Theme.dots.specs?.bar?.size ?? 2
-            round: false
-            accentColor: root.isPlaying ? Theme.color.accent : Theme.color.textSecondary
-            Component.onCompleted: revision = root.hasPlayer ? Math.round(Media.progress * 1000) : 0
-            Binding on revision {
-                when: root.live
-                value: root.hasPlayer ? Math.round(Media.progress * 1000) : 0
-                restoreMode: Binding.RestoreNone
+            spacing: 2
+
+            Text {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                text: root.hasPlayer ? Media.title : "No media"
+                textFormat: Text.PlainText
+                color: root.hasPlayer ? Theme.color.text : Theme.color.textMuted
+                font.family: Theme.font.ui
+                font.pixelSize: Theme.fontSizes.ui.body ?? 13
+                font.weight: Font.Medium
+                lineHeight: 1.15
+                renderType: Text.NativeRendering
             }
-            lit: (x, y) => {
-                if (!root.hasPlayer || Media.lengthSec <= 0)
-                    return 0;
-                const filled = Math.round(Media.progress * cols);
-                return x < filled ? 1 : 0;
+
+            Text {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                text: root.hasPlayer ? (Media.artist || Media.identity) : "No player"
+                textFormat: Text.PlainText
+                color: Theme.color.textSecondary
+                font.family: Theme.font.ui
+                font.pixelSize: Theme.fontSizes.ui.caption ?? 11
+                lineHeight: 1.15
+                renderType: Text.NativeRendering
+            }
+        }
+
+        // Progress + optional elapsed/total times (2x1)
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 3
+
+            RowLayout {
+                visible: root.isWide && root.hasPlayer && Media.lengthSec > 0
+                Layout.fillWidth: true
+
+                Text {
+                    id: posLabel
+                    textFormat: Text.PlainText
+                    color: Theme.color.textSecondary
+                    font.family: Theme.font.mono
+                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                    font.features: ({ "tnum": 1 })
+                    lineHeight: 1.0
+                    renderType: Text.NativeRendering
+                    Component.onCompleted: text = Media.formatTime(Media.positionSec)
+                    Binding on text {
+                        when: root.live
+                        value: Media.formatTime(Media.positionSec)
+                        restoreMode: Binding.RestoreNone
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Text {
+                    text: Media.formatTime(Media.lengthSec)
+                    textFormat: Text.PlainText
+                    color: Theme.color.textSecondary
+                    font.family: Theme.font.mono
+                    font.pixelSize: Theme.fontSizes.mono.caption ?? 10
+                    font.features: ({ "tnum": 1 })
+                    lineHeight: 1.0
+                    renderType: Text.NativeRendering
+                }
+            }
+
+            Meter {
+                id: mediaProgress
+                Layout.fillWidth: true
+                Layout.preferredWidth: 0
+                implicitWidth: 0
+                rows: root.progressRows
+                pitch: Theme.dots.specs?.bar?.pitch ?? 4
+                dotSize: Theme.dots.specs?.bar?.size ?? 2
+                fillColor: root.isPlaying ? Theme.color.accent : Theme.color.textSecondary
+                hasData: root.hasPlayer && Media.lengthSec > 0
+                Component.onCompleted: value = root.hasPlayer && Media.lengthSec > 0 ? Math.max(0, Math.min(1, Media.progress)) : 0
+                Binding on value {
+                    when: root.live
+                    value: root.hasPlayer && Media.lengthSec > 0 ? Math.max(0, Math.min(1, Media.progress)) : 0
+                    restoreMode: Binding.RestoreNone
+                }
             }
         }
     }

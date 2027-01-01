@@ -1,24 +1,30 @@
 # UlingDots
 
-A quiet, near-black dot-matrix desktop for Arch Linux: a [Quickshell](https://quickshell.org) shell with a matching [Hyprland](https://hypr.land) setup.
+A quiet dot-matrix desktop for Arch Linux, near-black by default and light if you like: a [Quickshell](https://quickshell.org) shell with a matching [Hyprland](https://hypr.land) setup.
 
 *Uling* (oo-ling) is Tagalog for charcoal.
 
 ![Desktop with widgets](screenshots/desktop.png)
 
+![The same widgets in Dark, Slate, Gray, Light and Paper](screenshots/themes.png)
+
 | | |
 |---|---|
 | ![Launcher](screenshots/launcher.png) | ![Control Center](screenshots/control-center.png) |
 | ![Window switcher](screenshots/switcher.png) | ![Settings](screenshots/settings.png) |
+| ![Arranging the top islands](screenshots/islands.png) | ![The Glass surface](screenshots/glass.png) |
 | ![Snap layouts](screenshots/snap.png) | ![Lock screen](screenshots/lock.png) |
 
 ## What you get
 
-- Islands at the top, a dock with window previews, a launcher, and a runner for apps, files, sums and web searches
+- Islands at the top that you arrange by dragging: move, group or hide every item, from Wi-Fi to the clock
+- A dock with window previews, a launcher, and a runner for apps, files, sums and web searches
 - Control Center, notifications with quiet hours, clipboard history, calendar, weather, media, timers and alarms
 - Desktop widgets you place on a grid: clock, agenda, weather, system, media, focus timer, AI usage
 - Floating windows with title bars, half and quarter snapping with previews, and an Alt+Tab switcher
-- A Settings app for displays, input, shortcuts, sound, network, power, accent colour and more. No config files needed
+- Themes: Dark, Slate, Gray, Light and Paper with accent colours for each or your own, three drawing styles (Dots, Segmented, Level), four font sets or your own fonts, solid to glass panels, and your own colour themes to save and share as files
+- Title bars, window corners, borders and gaps to your taste, and workspaces you can turn off
+- A Settings app for all of this and for displays, input, shortcuts, sound, network, power and more. No config files needed
 - Its own dot font, Uling Dots
 
 It adapts to the PC: laptop or desktop, one or more screens, AMD, Intel or NVIDIA. What your PC does not have is not shown.
@@ -47,7 +53,7 @@ sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon
 
 Then log out and choose **Hyprland (uwsm-managed)** on the login screen. Without a login screen, run `uwsm start hyprland-uwsm.desktop` in the console.
 
-**First steps:** press `Super` for the launcher and `Super+,` for Settings. Set your city in Settings → Weather, your screens in Settings → Displays, and add widgets in Settings → Widgets.
+**First steps:** press `Super` for the launcher and `Super+,` for Settings. Set your city in Settings → Weather, your screens in Settings → Displays, arrange the top islands in Settings → Panels & dock, and add widgets in Settings → Widgets.
 
 **Update:**
 
@@ -70,7 +76,7 @@ git -C ~/.local/share/uling-dots pull && ~/.local/share/uling-dots/install.sh
 | `Super+Shift+Arrows` | Snap a window |
 | `Super+Up`, `Super+F`, `Super+V` | Maximize, fullscreen, tile or float |
 | `Super+Q`, `Super+L` | Close window, lock |
-| `Super+1` … `Super+0` | Workspaces, with `Shift` to move the window there |
+| `Super+1` … `Super+0` | Workspaces, with `Shift` to move the window there. Turn them off in Settings → Workspaces and the keys are free |
 | `Super+Shift+S`, `Super+Print` | Screenshot of an area, of the screen |
 | `Super+Shift+Escape` | Log out |
 
@@ -119,10 +125,11 @@ Without our Hyprland config there is no snapping, no title bars, no Alt+Tab swit
 ## Good to know
 
 - Windows open floating. `Super+V` tiles the active one.
-- Apps keep their own theme. For dark ones: `gsettings set org.gnome.desktop.interface color-scheme prefer-dark` (GTK, Firefox), and for KDE apps install `plasma-workspace` and run `python3 ~/.local/share/uling-dots/scripts/gen-kde-colors.py`.
-- The title bars are a Hyprland plugin built on your PC, and must be rebuilt when Hyprland updates. The installer offers a pacman hook for that. If a new Hyprland is not supported yet, windows have no title bars until it is.
+- Choosing another scheme in Settings → Appearance also tells apps to be light or dark (GTK, Firefox and others that ask the desktop), and colours KDE apps if `plasma-workspace` is installed. Apps with their own theme keep it. With the default Dark scheme nothing outside is changed; for dark apps then: `gsettings set org.gnome.desktop.interface color-scheme prefer-dark`.
+- Your own themes are small files in `~/.config/uling-dots/themes/`. An imported theme can only contain colours.
+- The title bars are a Hyprland plugin built on your PC, and must be rebuilt when Hyprland updates. The installer offers a pacman hook for that. If a new Hyprland is not supported yet, windows have no title bars until it is. The Glass surface uses a second plugin, [HyprGlass](https://github.com/Hyprnux/hyprglass), for its edges; without it Glass is plain blur.
 - Quickshell 0.3.2 has a bug that can crash the shell when it starts. The installer offers to build it with a fix, which takes a few minutes. An update from the repositories can replace that build; if the shell then crashes at start, run `~/.local/share/uling-dots/system/quickshell/build`. To go back to the normal package: `sudo pacman -S quickshell`.
-- Weather comes from Open-Meteo. It receives the city names you look up and, once a location is set, its coordinates with every forecast. Until you do either, nothing is sent.
+- Weather comes from Open-Meteo. It receives the city names you look up and, once a location is set, its coordinates with every forecast. Until you do either, nothing is sent. "Use approximate location" asks [ipwho.is](https://ipwho.is) where your internet address is, only when you press it.
 
 This is my own desktop, shared as is. Issues and ideas are welcome, but I cannot promise support.
 

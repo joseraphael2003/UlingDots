@@ -21,6 +21,7 @@ ColumnLayout {
     spacing: metrics.sectionGap ?? 16
 
     SettingsError { message: SettingsSystem.accessibilityError }
+    SettingsError { message: SettingsSystem.appearanceError }
 
     SettingsSection {
         title: "Accessibility"
@@ -48,6 +49,18 @@ ColumnLayout {
                 enabled: root.canEdit
                 checked: Settings.reducedMotion
                 onToggled: next => SettingsSystem.applyAccessibility("reducedMotion", next)
+            }
+        }
+
+        SettingsRow {
+            label: "Increase contrast"
+            note: "Stronger secondary text and lines"
+
+            SettingsSwitch {
+                label: "Increase contrast"
+                enabled: root.canEdit
+                checked: Settings.contrast
+                onToggled: next => SettingsSystem.applyLook({ contrast: next })
             }
         }
 

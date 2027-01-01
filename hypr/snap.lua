@@ -18,6 +18,7 @@
 local TICK     = 60   -- ms
 local SETTLE   = 3    -- still ticks before a move counts as dropped (~180 ms)
 local SETTLE_EDGE = 6 -- same at a snap edge (~360 ms), so the shell's snap outline is seen first
+local HOLD     = 12   -- ticks to sit out after a screen came or went (~700 ms)
 local SHARE    = 6    -- px tolerance for two edges to count as shared (a gap apart)
 local MIN_SIDE = 200  -- a neighbour is never squeezed below this
 local EDGE     = 4    -- px from the screen edge that counts as "at the edge"
@@ -39,8 +40,12 @@ local function reserved_top(m)
 end
 
 local function bar_height(w)
-    local height = hl.get_config("plugin:hyprbars:bar_height") or 0
-    return csd.has_own_bar(w.class) and 0 or height
+    if csd.has_own_bar(w.class) then return 0 end
+    if not (hl.plugin and hl.plugin.hyprbars) then return 0 end
+    local enabled = hl.get_config("plugin:hyprbars:enabled")
+    if enabled == false or enabled == 0 then return 0 end
+    local height = hl.get_config("plugin:hyprbars:bar_height")
+    return type(height) == "number" and height > 0 and height or 0
 end
 
 -- Logical size; Hyprland reports width and height unrotated.
@@ -53,7 +58,11 @@ end
 local last     = {}   -- address, x, y, w, h, moving, still, before
 local presnap  = {}   -- address -> { x, y, w, h } before it was snapped
 local maxed    = {}   -- address -> { x, y, w, h } before it was maximized
+local zones    = {}   -- address -> the snap zone we put it in
+local targets  = {}   -- address -> { zone, x, y, w, h } old geometry across a reload
+local hold     = 0    -- ticks to sit out
 local keyboard_cycle = {} -- address -> { direction, index }
+local zone_geometry
 -- Number of the last message to the shell. Each one is its own process, so they can arrive out
 -- of order and the shell drops older ones. It must never go back, not even after a reload.
 local sequence = os.time()
@@ -76,7 +85,19 @@ end
 local function save_state()
     local file = io.open(STATE, "w")
     if not file then return end
-    file:write("return ", serialize({ presnap = presnap, maxed = maxed, keyboard_cycle = keyboard_cycle, sequence = sequence }), "\n")
+    targets = {}
+    for _, w in ipairs(hl.get_windows()) do
+        local zone = zones[w.address]
+        if zone and (presnap[w.address] or maxed[w.address]) then
+            local r = zone_geometry(w, zone)
+            if r then
+                targets[w.address] = { zone = zone, x = math.floor(r.x), y = math.floor(r.y),
+                    w = math.floor(r.w), h = math.floor(r.h) }
+            end
+        end
+    end
+    file:write("return ", serialize({ presnap = presnap, maxed = maxed, keyboard_cycle = keyboard_cycle,
+        zones = zones, targets = targets, sequence = sequence }), "\n")
     file:close()
 end
 
@@ -88,11 +109,12 @@ local function load_state()
         local saved, out = state[key], {}
         if type(saved) ~= "table" then return out end
         for _, w in ipairs(hl.get_windows()) do
-            if type(saved[w.address]) == "table" then out[w.address] = saved[w.address] end
+            if saved[w.address] ~= nil then out[w.address] = saved[w.address] end
         end
         return out
     end
     presnap, maxed, keyboard_cycle = restored("presnap"), restored("maxed"), restored("keyboard_cycle")
+    zones, targets = restored("zones"), restored("targets")
     sequence = math.max(sequence, (math.tointeger(state.sequence) or 0) + 1)
 end
 
@@ -119,7 +141,7 @@ end
 -- Geometry for every snap zone; rects describe window content (title bars sit above y).
 -- Existing drag-zone names stay unchanged for the shell's preview IPC.
 -- `m` is the monitor to snap on: the cursor's while dragging, else the window's.
-local function zone_geometry(w, zone, m)
+function zone_geometry(w, zone, m)
     m = m or w.monitor
     if not m then return nil end
 
@@ -168,22 +190,45 @@ local function zone_geometry(w, zone, m)
     return nil
 end
 
+local function refit()
+    if not next(targets) then return end
+    for _, w in ipairs(hl.get_windows()) do
+        local old = targets[w.address]
+        if old and old.zone and w.floating and (w.fullscreen or 0) == 0 then
+            local r = zone_geometry(w, old.zone)
+            if r then
+                local x, y, width, height = math.floor(r.x), math.floor(r.y), math.floor(r.w), math.floor(r.h)
+                if x ~= old.x or y ~= old.y or width ~= old.w or height ~= old.h then
+                    place(w, x, y, width, height)
+                end
+            end
+        end
+    end
+    targets = {}
+end
+
 -- Work area for windows that open maximized or request maximize.
 local function work_area(w)
     local r = zone_geometry(w, "maximize")
     return r.x, r.y, r.w, r.h
 end
 
+local function centre_on(m, rect)
+    local width, height = monitor_size(m)
+    local cx, cy = rect.x + rect.w / 2, rect.y + rect.h / 2
+    return cx >= m.x and cx < m.x + width and cy >= m.y and cy < m.y + height
+end
+
 -- Put back a saved rect, inside the work area of the monitor it was on. If the screens have
 -- been rearranged and it is on none of them, use the window's monitor.
-local function place_restored(w, rect)
-    local cx, cy = rect.x + rect.w / 2, rect.y + rect.h / 2
-    local home = w.monitor
-    for _, m in ipairs(hl.get_monitors()) do
-        local width, height = monitor_size(m)
-        if cx >= m.x and cx < m.x + width and cy >= m.y and cy < m.y + height then
-            home = m
-            break
+local function place_restored(w, rect, home)
+    if not home then
+        home = w.monitor
+        for _, m in ipairs(hl.get_monitors()) do
+            if centre_on(m, rect) then
+                home = m
+                break
+            end
         end
     end
     local area = zone_geometry(w, "maximize", home)
@@ -361,12 +406,14 @@ local function drop(w)
         local restore = presnap[w.address] or before or snapshot(w)
         presnap[w.address] = restore
         maxed[w.address] = maxed[w.address] or restore
+        zones[w.address] = "maximize"
         place(w, r.x, r.y, r.w, r.h)
         return
     end
     if zone then
         presnap[w.address] = presnap[w.address] or before or snapshot(w)
         maxed[w.address] = nil
+        zones[w.address] = zone
         place(w, r.x, r.y, r.w, r.h)
         return
     end
@@ -384,6 +431,7 @@ local function restore_pre_snap(w)
     if not before then return end
     presnap[w.address] = nil
     maxed[w.address] = nil
+    zones[w.address] = nil
     keyboard_cycle[w.address] = nil
     place_restored(w, before)
 end
@@ -430,11 +478,17 @@ function snap_keyboard(direction)
     else
         maxed[w.address] = nil
     end
+    zones[w.address] = zone
     place(w, r.x, r.y, r.w, r.h)
     send("flash", "%s %s %d %d %d %d", w.monitor.name, zone, frame_args(r, bar))
 end
 
 local function tick()
+    if hold > 0 then -- the screens just changed: Hyprland moves windows, nobody drags them
+        hold = hold - 1
+        last = {}
+        return
+    end
     local w = hl.get_active_window()
     if not w or not w.floating or (w.fullscreen or 0) > 0 then
         preview(nil)
@@ -466,6 +520,7 @@ local function tick()
         if not last.moving then
             last.moving = true
             keyboard_cycle[w.address] = nil
+            zones[w.address] = nil
             -- Pulled out of a snap: restore the earlier size under the cursor.
             maxed[w.address] = nil
             local old = presnap[w.address]
@@ -483,6 +538,7 @@ local function tick()
     elseif resized then
         presnap[w.address] = nil -- resized by hand: no longer a snap
         maxed[w.address] = nil
+        zones[w.address] = nil
         keyboard_cycle[w.address] = nil
     elseif last.moving and not moved and not hl.plugin.hyprbars then
         last.still = last.still + 1
@@ -561,6 +617,7 @@ local function resize_end(w, before)
             presnap[o.address] = nil
             keyboard_cycle[o.address] = nil
             maxed[o.address] = nil
+            zones[o.address] = nil
             place(o, nf.l, nf.t + n.bar, nf.r - nf.l, nf.b - nf.t - n.bar)
         end
     end
@@ -587,9 +644,14 @@ function on_drag_end(address, mode)
         last.before = nil
         presnap[address] = nil
         maxed[address] = nil
+        zones[address] = nil
         keyboard_cycle[address] = nil
         resize_end(w, before)
     end
+end
+
+for _, event in ipairs({ "monitor.added", "monitor.removed" }) do
+    hl.on(event, function() hold = HOLD end)
 end
 
 -- Start the watcher only in a running compositor: `Hyprland --verify-config` has no event loop
@@ -613,10 +675,13 @@ hl.on("config.unload", function()
     save_state()
 end)
 
+hl.on("config.reloaded", refit)
+
 hl.on("window.close", function(w)
     if w then
         presnap[w.address] = nil
         maxed[w.address] = nil
+        zones[w.address] = nil
         keyboard_cycle[w.address] = nil
     end
 end)
@@ -656,6 +721,7 @@ hl.on("window.open", function(w)
     local restore = { x = x + (width - rw) / 2, y = y + (height - rh) / 2, w = rw, h = rh }
     maxed[w.address] = restore
     presnap[w.address] = restore
+    zones[w.address] = "maximize"
     place(w, x, y, width, height)
 end)
 
@@ -666,6 +732,11 @@ end)
 -- it is undone at once and replaced by a resize; maximizing again restores the old size.
 -- Real fullscreen (Meta+F, F11) is left alone. Tiled windows keep Hyprland's behaviour.
 hl.on("window.fullscreen", function(w)
+    -- Hyprland's remembered place of a fullscreen window is off by a screen after that screen was
+    -- unplugged and came back.
+    if w and w.fullscreen == 0 and w.floating and w.monitor and not centre_on(w.monitor, snapshot(w)) then
+        place_restored(w, snapshot(w), w.monitor)
+    end
     if not w or w.fullscreen ~= 1 or not w.floating then
         return
     end
@@ -674,6 +745,7 @@ hl.on("window.fullscreen", function(w)
     if prev then
         maxed[w.address] = nil
         presnap[w.address] = nil
+        zones[w.address] = nil
         place_restored(w, prev)
         return
     end
@@ -681,6 +753,10 @@ hl.on("window.fullscreen", function(w)
     local restore = snapshot(w)
     maxed[w.address] = restore
     presnap[w.address] = restore
+    zones[w.address] = "maximize"
     local x, y, width, height = work_area(w)
     place(w, x, y, width, height)
 end)
+
+-- For workspaces.lua, which moves windows between screens: these keep the sizes to restore.
+return { place = place, fit = function(w) place_restored(w, snapshot(w), w.monitor) end, serialize = serialize }

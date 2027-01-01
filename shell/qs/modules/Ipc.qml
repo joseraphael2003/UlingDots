@@ -158,6 +158,14 @@ Scope {
         }
     }
 
+    // `ipc call theme dump` prints the resolved tokens; scripts/theme.py dump must print the same.
+    IpcHandler {
+        target: "theme"
+        function dump(): string {
+            return Theme.dump();
+        }
+    }
+
     IpcHandler {
         target: "sysmonitor"
         function toggle(): void {
@@ -176,9 +184,6 @@ Scope {
         target: "islands"
         function setWeatherHover(hovered: bool): void {
             ShellRegistry.primaryIslands?.setWeatherHover(hovered);
-        }
-        function setCompactStats(compact: bool): void {
-            ShellRegistry.primaryIslands?.setCompactStats(compact);
         }
     }
 

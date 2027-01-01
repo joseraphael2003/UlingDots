@@ -23,10 +23,10 @@ Rectangle {
     implicitHeight: Theme.component.controlCenter?.splitToggleHeight ?? 56
     radius: Theme.radius.tile ?? 12
     clip: true
-    opacity: enabled ? 1.0 : 0.45
-    color: on ? Theme.color.accent : Theme.color.tile
-    border.width: on ? 0 : Theme.hairlineWidth
-    border.color: on ? "transparent" : Theme.color.hairline
+    opacity: 1.0
+    color: !enabled ? Theme.color.surface : (on ? Theme.color.accent : Theme.color.tile)
+    border.width: (on && enabled) ? 0 : Theme.hairlineWidth
+    border.color: (on && enabled) ? "transparent" : Theme.color.hairline
 
     Behavior on color {
         ColorAnimation {
@@ -46,7 +46,7 @@ Rectangle {
             Rectangle {
                 anchors.fill: parent
                 color: (root.mainHovered && root.enabled)
-                    ? (root.on ? Theme.color.hairline : Theme.color.hover)
+                    ? (root.on ? Theme.color.accentHover : Theme.color.hover)
                     : "transparent"
 
                 Behavior on color {
@@ -59,16 +59,16 @@ Rectangle {
             RowLayout {
                 anchors {
                     fill: parent
-                    leftMargin: 12
-                    rightMargin: 8
+                    leftMargin: Theme.textScale >= 1.2 ? 8 : 12
+                    rightMargin: Theme.textScale >= 1.2 ? 6 : 8
                 }
-                spacing: 10
+                spacing: Theme.textScale >= 1.2 ? 8 : 10
 
                 Icon {
                     name: root.iconName
                     size: Theme.iconSizes.control ?? 20
-                    fill: root.on ? 1 : 0
-                    color: root.on ? Theme.color.textOnAccent : Theme.color.textSecondary
+                    fill: root.on && root.enabled ? 1 : 0
+                    color: !root.enabled ? Theme.color.textMuted : (root.on ? Theme.color.textOnAccent : Theme.color.textSecondary)
                 }
 
                 Column {
@@ -79,7 +79,7 @@ Rectangle {
                         width: parent.width
                         text: root.title
                         textFormat: Text.PlainText
-                        color: root.on ? Theme.color.textOnAccent : Theme.color.text
+                        color: !root.enabled ? Theme.color.textMuted : (root.on ? Theme.color.textOnAccent : Theme.color.text)
                         font.family: Theme.font.ui
                         font.pixelSize: Theme.fontSizes.ui.body ?? 13
                         fontSizeMode: Text.HorizontalFit // "Night Light" at the largest text size
@@ -94,9 +94,7 @@ Rectangle {
                         visible: text.length > 0
                         text: root.subtitle
                         textFormat: Text.PlainText
-                        color: root.on
-                            ? Qt.rgba(Theme.color.textOnAccent.r, Theme.color.textOnAccent.g, Theme.color.textOnAccent.b, 1.0 - (Theme.layout.dock?.radarDimAlpha ?? 0.20))
-                            : Theme.color.textMuted
+                        color: !root.enabled ? Theme.color.textMuted : (root.on ? Theme.color.textOnAccent : Theme.color.textMuted)
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                         font.features: ({ "tnum": 1 })
@@ -129,12 +127,12 @@ Rectangle {
         Item {
             visible: root.showChevron
             Layout.fillHeight: true
-            implicitWidth: Theme.component.controlCenter?.splitToggleChevWidth ?? 32
+            implicitWidth: Theme.textScale >= 1.2 ? 26 : (Theme.component.controlCenter?.splitToggleChevWidth ?? 32)
 
             Rectangle {
                 anchors.fill: parent
                 color: (root.chevHovered && root.enabled)
-                    ? (root.on ? Theme.color.hairline : Theme.color.hover)
+                    ? (root.on ? Theme.color.accentHover : Theme.color.hover)
                     : "transparent"
 
                 Behavior on color {
@@ -148,7 +146,7 @@ Rectangle {
                 anchors.centerIn: parent
                 name: "chevron_right"
                 size: Theme.iconSizes.control ?? 20
-                color: root.on ? Theme.color.textOnAccent : Theme.color.textMuted
+                color: !root.enabled ? Theme.color.textMuted : (root.on ? Theme.color.textOnAccent : Theme.color.textMuted)
             }
 
             MouseArea {

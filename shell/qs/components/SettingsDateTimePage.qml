@@ -415,7 +415,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: tzRow.modelData
                     textFormat: Text.PlainText
-                    color: tzRow.modelData === root.systemTimezone ? Theme.color.accent : Theme.color.text
+                    color: tzRow.modelData === root.systemTimezone ? Theme.color.accentText : Theme.color.text
                     font.family: Theme.font.mono
                     font.pixelSize: Theme.fontSizes.mono.body ?? 12
                     elide: Text.ElideRight
@@ -577,7 +577,7 @@ ColumnLayout {
         Flickable {
             id: pickerScroll
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(pickerList.implicitHeight, root.metrics.pickerMaxHeight ?? 192)
+            Layout.preferredHeight: Math.min(pickerList.implicitHeight, Math.round((root.metrics.pickerMaxHeight ?? 202) * Theme.textScale))
             Layout.topMargin: root.metrics.navGap ?? 4
             Layout.bottomMargin: root.metrics.navGap ?? 4
             visible: root.filteredCities.length > 0
@@ -668,7 +668,7 @@ ColumnLayout {
 
             SettingsField {
                 id: customLabel
-                Layout.preferredWidth: root.metrics.customLabelFieldWidth ?? 120
+                Layout.preferredWidth: Math.round((root.metrics.customLabelFieldWidth ?? 120) * Theme.textScale)
                 fieldName: "Custom label"
                 placeholderText: "Label (optional)"
                 enabled: Settings.ready && !root.atCap

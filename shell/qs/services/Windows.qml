@@ -10,13 +10,13 @@ import Quickshell.Io
 // window addresses. Live Wayland state is used for active/fullscreen/maximized;
 // minimized is derived from Hyprland's special:minimized workspace.
 //
-// windows: [{ id, appId, desktopFile, title, pid, active, minimized, fullScreen, maximized, screen, appKey }]
+// windows: [{ id, appId, initialClass, desktopFile, title, pid, active, minimized, fullScreen, maximized, screen, appKey }]
 //
 // rects: geometry of every mapped window on a visible workspace, monitor-local logical px:
 //   [{ id, screen, x, y, w, h, floating }]
 //   overlaps(screenName, x, y, w, h) -> true if any of them intersects that box.
-//   Source: `hyprctl -j clients`, refreshed on Hyprland events (debounced) and, while a
-//   floating window is visible, every second (Hyprland sends no event while one is dragged
+//   Source: Hyprland's request socket, asked on Hyprland events (debounced) and, while a
+//   floating window is visible, every 150 ms (Hyprland sends no event while one is dragged
 //   or resized).
 Singleton {
     id: root
@@ -63,8 +63,7 @@ Singleton {
     }
 
     function _refreshRects() {
-        if (!rectQuery.running)
-            rectQuery.running = true;
+        rectQuery.connected = true;
     }
 
     Connections {
@@ -115,18 +114,36 @@ Singleton {
         running: root.rects.some(r => r.floating)
         onTriggered: root._refreshRects()
     }
-    Process {
+    // A reply that never completes must not block the next request.
+    Timer {
+        interval: 1000
+        running: rectQuery.connected
+        onTriggered: rectQuery.connected = false
+    }
+    Socket {
         id: rectQuery
-        running: true
-        command: ["hyprctl", "-j", "clients"]
-        stdout: StdioCollector {
-            onStreamFinished: {
+        property string reply: ""
+        path: Hyprland.requestSocketPath
+        connected: true
+        onConnectedChanged: {
+            if (!connected)
+                return;
+            reply = "";
+            write("j/clients");
+            flush();
+        }
+        parser: SplitParser {
+            splitMarker: ""
+            onRead: data => {
+                rectQuery.reply += data;
                 let clients;
                 try {
-                    clients = JSON.parse(text);
+                    clients = JSON.parse(rectQuery.reply);
                 } catch (e) {
-                    return;
+                    return; // more to come
                 }
+                // Closing first: Quickshell logs a warning each time Hyprland does it.
+                rectQuery.connected = false;
                 // monitor id -> { name, x, y, visible workspace names }
                 const mons = {};
                 for (const m of Hyprland.monitors.values) {
@@ -156,17 +173,22 @@ Singleton {
                     const mon = mons[c.monitor];
                     if (addr && mon && c.floating && c.mapped && !c.hidden
                             && !isMinimizedWorkspace(c.workspace?.name)) {
-                        // Match snap.lua's work_area(): GAP=12, RESERVED=42, BAR=30 (NO_BAR={}).
-                        // x = mon.x + 12, y = mon.y + 72, w = mon.w - 24, h = mon.h - 84.
+                        // Match snap.lua's work_area() using live compositor gaps and bar height.
+                        const wm = SettingsSystem.windowMetrics;
+                        const gapL = wm?.gapsOut?.left ?? 12;
+                        const gapR = wm?.gapsOut?.right ?? 12;
+                        const gapB = wm?.gapsOut?.bottom ?? 12;
+                        const barH = wm?.barHeight ?? 30;
+                        const reservedTop = 42;
                         const lx = c.at[0] - mon.x;
                         const ly = c.at[1] - mon.y;
                         const lw = c.size[0];
                         const lh = c.size[1];
                         const tol = 1;
-                        if (Math.abs(lx - 12) <= tol
-                            && Math.abs(ly - 72) <= tol
-                            && Math.abs(lw - (mon.w - 24)) <= tol
-                            && Math.abs(lh - (mon.h - 84)) <= tol) {
+                        if (Math.abs(lx - gapL) <= tol
+                            && Math.abs(ly - (reservedTop + barH)) <= tol
+                            && Math.abs(lw - (mon.w - gapL - gapR)) <= tol
+                            && Math.abs(lh - (mon.h - reservedTop - barH - gapB)) <= tol) {
                             nextWorkAreaMax[addr] = true;
                         }
                     }
@@ -219,6 +241,7 @@ Singleton {
             const title = tl.title || hl?.title || "";
             const id = hl?.address || ("wl-" + i);
             const identity = windowIdentity(appId, title, ipc);
+            const initialClass = String(ipc?.initialClass || ipc?.class || appId || "").trim();
             const workspace = hl?.workspace ?? null;
             const minimized = isMinimizedWorkspace(workspace?.name);
             const visible = workspace ? (!!workspace.active || hl?.monitor?.activeWorkspace === workspace) : true;
@@ -238,6 +261,7 @@ Singleton {
                 window: {
                     id: id,
                     appId: appId,
+                    initialClass: initialClass,
                     desktopFile: identity.desktopFile,
                     title: title,
                     pid: ipc && ipc.pid !== undefined ? Number(ipc.pid) : 0,
@@ -418,11 +442,54 @@ Singleton {
         return seg.charAt(0).toUpperCase() + seg.slice(1);
     }
 
+    function isSettingsIcon(value) {
+        const s = String(value ?? "").trim().toLowerCase();
+        if (!s)
+            return false;
+        return s === "uling-dots-settings"
+            || s === "uling-dots-settings.desktop"
+            || s === "uling-dots-settings.svg"
+            || s.endsWith("/uling-dots-settings.svg");
+    }
+
+    // 8-tooth gear icon for UlingDots Settings in the active accent, with neutral plate
+    // flipping automatically when accent-to-plate contrast falls below 3.5:1.
+    function settingsGearSource(accentOverride, modeOverride) {
+        const accentHex = (typeof accentOverride === "string" && /^#[0-9a-fA-F]{6}$/.test(accentOverride))
+            ? accentOverride : (Theme.accentHex || "#2F6AFF");
+        const isLight = (modeOverride || Theme.mode) === "light";
+        let plate = isLight ? "#F4F5F8" : "#111216";
+        let stroke = isLight ? "#000" : "#fff";
+        if (Theme.contrast(accentHex, plate) < 3.5) {
+            plate = isLight ? "#111216" : "#F4F5F8";
+            stroke = isLight ? "#fff" : "#000";
+        }
+        const gearPath = "M 58.8 36.5 L 59.2 26.3 L 68.8 26.3 L 69.2 36.5 "
+            + "L 79.7 40.8 L 87.3 34.0 L 94.0 40.7 L 87.2 48.3 "
+            + "L 91.5 58.8 L 101.7 59.2 L 101.7 68.8 L 91.5 69.2 "
+            + "L 87.2 79.7 L 94.0 87.3 L 87.3 94.0 L 79.7 87.2 "
+            + "L 69.2 91.5 L 68.8 101.7 L 59.2 101.7 L 58.8 91.5 "
+            + "L 48.3 87.2 L 40.7 94.0 L 34.0 87.3 L 40.8 79.7 "
+            + "L 36.5 69.2 L 26.3 68.8 L 26.3 59.2 L 36.5 58.8 "
+            + "L 40.8 48.3 L 34.0 40.7 L 40.7 34.0 L 48.3 40.8 Z";
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+            + `<rect x="4" y="4" width="120" height="120" rx="28" fill="${plate}"/>`
+            + `<rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="${stroke}" stroke-opacity="0.17" stroke-width="2"/>`
+            + `<path d="${gearPath}" fill="${accentHex}" stroke="${accentHex}" stroke-width="3" stroke-linejoin="round"/>`
+            + `<circle cx="64" cy="64" r="13" fill="${plate}"/>`
+            + '</svg>';
+        return "data:image/svg+xml," + svg.replace(/#/g, "%23");
+    }
+
     function appIconSource(win) {
         if (!win)
             return Quickshell.iconPath("application-x-executable", "application-x-executable");
+        if (isSettingsIcon(win.appKey) || isSettingsIcon(win.desktopFile))
+            return settingsGearSource();
         const entry = desktopEntryFor(win.desktopFile || win.appId || win.appKey || "");
         const iconName = entry?.icon ?? "";
+        if (isSettingsIcon(iconName))
+            return settingsGearSource();
         if (iconName.startsWith("/"))
             return "file://" + iconName;
         if (iconName.length > 0)
@@ -514,7 +581,7 @@ Singleton {
         Hyprland.dispatch('hl.dsp.focus({ window = "' + windowSelector(address) + '" })');
         // Hyprland 0.57 does not raise a floating window on focus; without this a focused
         // window can stay behind another (Alt+Tab, dock clicks).
-        Hyprland.dispatch('hl.dsp.window.bring_to_top()');
+        Hyprland.dispatch('hl.dsp.window.alter_zorder({ mode = "top", window = "' + windowSelector(address) + '" })');
     }
 
     function activate(id) {

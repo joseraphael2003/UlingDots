@@ -8,8 +8,7 @@ import qs.modules
 import qs.components
 
 // UlingDots shell entry point.
-// Default placement is the full islands and dock on the primary screen, with a
-// compact clock on other screens. Widget preferences can target different outputs.
+// The top bar follows Settings.islands on every screen; the dock is on one.
 ShellRoot {
     id: root
 
@@ -52,7 +51,6 @@ ShellRoot {
 
             TopIslands {
                 screen: perScreen.modelData
-                compact: !perScreen.primary && Settings.legacyCentrePlacement
             }
 
             Loader {
@@ -76,13 +74,13 @@ ShellRoot {
     MediaPill {
         dock: dockWindow
     }
-    Launcher { screen: ShellRegistry.popupScreen("launcher", "leftIsland") ?? null }
-    WeatherPopup { screen: ShellRegistry.popupScreen("weatherPopup", "centreIsland") ?? null }
-    CalendarPopup { screen: ShellRegistry.popupScreen("calendarPopup", "centreIsland") ?? null }
-    ClockPopup { screen: ShellRegistry.popupScreen("clockPopup", "centreIsland") ?? null }
-    SysMonitorPopup { screen: ShellRegistry.popupScreen("sysMonitorPopup", "statsIsland") ?? null }
-    AiUsagePopup { screen: ShellRegistry.popupScreen("aiUsagePopup", "aiUsageIsland") ?? null }
-    TrayPopup { screen: ShellRegistry.popupScreen("trayPopup", "rightIsland") ?? null }
+    Launcher { screen: ShellRegistry.popupScreen("launcher") }
+    WeatherPopup { screen: ShellRegistry.popupScreen("weatherPopup") }
+    CalendarPopup { screen: ShellRegistry.popupScreen("calendarPopup") }
+    ClockPopup { screen: ShellRegistry.popupScreen("clockPopup") }
+    SysMonitorPopup { screen: ShellRegistry.popupScreen("sysMonitorPopup") }
+    AiUsagePopup { screen: ShellRegistry.popupScreen("aiUsagePopup") }
+    TrayPopup { screen: ShellRegistry.popupScreen("trayPopup") }
 
     Ipc {}
     SettingsWindow {}

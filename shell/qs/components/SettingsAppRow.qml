@@ -37,14 +37,18 @@ Item {
 
     function _resolveIcon(rawIcon, desktopEntry) {
         const raw = String(rawIcon ?? "").trim();
+        const entry = String(desktopEntry ?? "").trim();
+        if (Windows.isSettingsIcon(raw) || Windows.isSettingsIcon(entry))
+            return Windows.settingsGearSource();
         if (raw.startsWith("file://"))
             return raw;
         if (raw.startsWith("/"))
             return "file://" + raw;
-        const entry = String(desktopEntry ?? "").trim();
         if (entry.length > 0) {
             const desk = Windows.desktopEntryFor(entry);
             if (desk?.icon) {
+                if (Windows.isSettingsIcon(desk.icon))
+                    return Windows.settingsGearSource();
                 if (desk.icon.startsWith("file://"))
                     return desk.icon;
                 if (desk.icon.startsWith("/"))

@@ -132,7 +132,7 @@ PanelWindow {
         width: root.cardWidth
         height: root.cardHeight
         radius: Theme.radius.outer ?? 20
-        color: Theme.color.surface
+        color: Theme.color.panel
         border.width: Theme.hairlineWidth
         border.color: Theme.color.hairline
         clip: true
@@ -267,7 +267,7 @@ PanelWindow {
 
                             // Workspace / Minimized badge
                             Rectangle {
-                                visible: tileRoot.minimized || (tileRoot.modelData.workspaceId ?? 0) > 0 || (tileRoot.modelData.workspaceName ?? "").length > 0
+                                visible: tileRoot.minimized || (Settings.workspacesEnabled && ((tileRoot.modelData.workspaceId ?? 0) > 0 || (tileRoot.modelData.workspaceName ?? "").length > 0))
                                 anchors {
                                     top: parent.top
                                     left: parent.left

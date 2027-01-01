@@ -39,7 +39,7 @@ ColumnLayout {
             title: hasWifi ? "Wi-Fi" : "Network"
             subtitle: hasWifi
                 ? NetworkService.primaryTitle
-                : (NetworkService.wiredConnected ? "Connected" : "Not connected")
+                : (NetworkService.wiredConnected ? "Connected" : (Theme.textScale >= 1.2 ? "Offline" : "Not connected"))
             on: hasWifi ? NetworkService.wifiEnabled : NetworkService.wiredConnected
             onToggled: {
                 if (hasWifi)
@@ -197,7 +197,7 @@ ColumnLayout {
             }
         }
 
-        DotSlider {
+        ValueSlider {
             Layout.fillWidth: true
             rows: Theme.component.controlCenter?.sliderRowsPrimary ?? 3
             value: Audio.volume
@@ -303,7 +303,7 @@ ColumnLayout {
             }
         }
 
-        DotSlider {
+        ValueSlider {
             visible: Display.primaryReady
             Layout.fillWidth: true
             rows: Theme.component.controlCenter?.sliderRowsPrimary ?? 3
@@ -340,7 +340,9 @@ ColumnLayout {
         readonly property real padY: Theme.component.controlCenter?.rowPadY ?? 6
 
         Layout.fillWidth: true
-        implicitHeight: Math.max(Theme.component.controlCenter?.batteryHitHeight ?? 44, batInner.implicitHeight + padY * 2)
+        implicitHeight: Power.ready
+            ? Math.max(Theme.component.controlCenter?.batteryHitHeight ?? 44, batInner.implicitHeight + padY * 2)
+            : Math.max(Theme.component.controlCenter?.rowHeight ?? 36, batInner.implicitHeight + padY * 2)
         radius: Theme.radius.control ?? 8
         color: batMouse.pressed ? Theme.color.tile : batMouse.containsMouse ? Theme.color.hover : "transparent"
         border.width: activeFocus ? Theme.hairlineWidth : 0
@@ -381,8 +383,12 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignBaseline
                     text: Power.ready ? String(Power.percentage) : "—"
                     textFormat: Text.PlainText
-                    color: !Power.ready || Power.low || Power.critical ? chargeMeter.statusColor : Theme.color.text
-                    font.family: Theme.font.display
+                    color: !Power.ready ? Theme.color.textSecondary
+                        : Power.critical ? Theme.color.errorText
+                        : Power.low ? Theme.color.warningText
+                        : Theme.color.text
+                    font.family: Theme.numeralFamily
+                    font.weight: Theme.numeralWeight(Theme.fontSizes.display.tile ?? 32)
                     font.pixelSize: Theme.fontSizes.display.tile ?? 32
                     font.letterSpacing: (Theme.fontSizes.display.tile ?? 32) * (Theme.tracking.tight ?? -0.02)
                     font.features: ({ "tnum": 1 })

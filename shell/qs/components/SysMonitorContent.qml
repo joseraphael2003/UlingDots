@@ -10,6 +10,7 @@ Item {
 
     property bool framedCards: true
     property bool compact: true
+    property bool fullWidthGraphs: false
 
     readonly property alias computeCard: computeBox
     readonly property alias memCard: memBox
@@ -41,7 +42,9 @@ Item {
     readonly property real procRowMinHeight: Theme.component.sysMonitor?.procRowMinHeight ?? 30
     readonly property real procCpuWidth: Theme.component.sysMonitor?.procCpuWidth ?? 56
     readonly property real procMemWidth: Theme.component.sysMonitor?.procMemWidth ?? 76
-    readonly property color procFillColor: Theme.accentAlpha(Theme.alphaOf(Theme.component.sysMonitor?.procFillColor, 0.11))
+    readonly property color procFillColor: Theme.component.sysMonitor?.procFill
+        ? Theme.c(Theme.component.sysMonitor.procFill)
+        : Theme.accentAlpha(Theme.alphaOf(Theme.component.sysMonitor?.procFillColor, 0.11))
     readonly property int degSize: Theme.component.sysMonitor?.degSize ?? 16
     readonly property real sortHeight: Theme.component.sysMonitor?.sortHeight ?? 20
     readonly property real sortPadX: Theme.component.sysMonitor?.sortPadX ?? 10
@@ -183,11 +186,12 @@ Item {
 
                                     Text {
                                         text: SysStats.hasCpuTemp
-                                            ? (SysStats.cpuTempReady ? String(SysStats.cpuTempC) : "--")
+                                            ? (SysStats.cpuTempReady ? `${SysStats.cpuTempC}°` : "--")
                                             : String(SysStats.cpuPct)
                                         textFormat: Text.PlainText
                                         color: Theme.color.text
-                                        font.family: Theme.font.display
+                                        font.family: Theme.numeralFamily
+                                        font.weight: Theme.numeralWeight(Theme.fontSizes.display.tile ?? 32)
                                         font.pixelSize: Theme.fontSizes.display.tile ?? 32
                                         font.letterSpacing: (Theme.fontSizes.display.tile ?? 32) * (Theme.tracking.tight ?? -0.02)
                                         font.features: ({ "tnum": 1 })
@@ -196,8 +200,9 @@ Item {
                                     }
 
                                     Text {
+                                        visible: !SysStats.hasCpuTemp
                                         anchors.baseline: parent.children[0].baseline
-                                        text: SysStats.hasCpuTemp ? "°" : "%"
+                                        text: "%"
                                         textFormat: Text.PlainText
                                         color: Theme.color.textMuted
                                         font.family: Theme.font.mono
@@ -240,15 +245,18 @@ Item {
                             }
                         }
 
-                        DotGrid {
-                            Layout.alignment: Qt.AlignHCenter
-                            cols: root.sparkCols
+                        HistoryGraph {
+                            Layout.alignment: root.fullWidthGraphs ? Qt.AlignLeft : Qt.AlignHCenter
+                            Layout.fillWidth: root.fullWidthGraphs
+                            cols: root.fullWidthGraphs
+                                ? Math.max(root.sparkCols, Math.floor((width - dotSize) / pitch) + 1)
+                                : root.sparkCols
                             rows: root.sparkRows
                             pitch: Theme.dots.specs?.bar?.pitch ?? 4
                             dotSize: Theme.dots.specs?.bar?.size ?? 2
-                            round: false
+                            values: SysStats.cpuHistory
+                            maxValue: 100
                             revision: SysStats.sampleRev + (root.sparkRows * 100000)
-                            lit: (x, y) => root.sparkDot(SysStats.cpuHistory, 100, x, y)
                         }
                     }
 
@@ -292,10 +300,11 @@ Item {
 
                                     Text {
                                         text: !SysStats.gpuReady ? "--"
-                                            : String(SysStats.gpuTempMissing ? SysStats.gpuPct : SysStats.gpuTempC)
+                                            : SysStats.gpuTempMissing ? String(SysStats.gpuPct) : `${SysStats.gpuTempC}°`
                                         textFormat: Text.PlainText
                                         color: SysStats.gpuReady ? Theme.color.text : Theme.color.textMuted
-                                        font.family: Theme.font.display
+                                        font.family: Theme.numeralFamily
+                                        font.weight: Theme.numeralWeight(Theme.fontSizes.display.tile ?? 32)
                                         font.pixelSize: Theme.fontSizes.display.tile ?? 32
                                         font.letterSpacing: (Theme.fontSizes.display.tile ?? 32) * (Theme.tracking.tight ?? -0.02)
                                         font.features: ({ "tnum": 1 })
@@ -304,9 +313,9 @@ Item {
                                     }
 
                                     Text {
-                                        visible: SysStats.gpuReady
+                                        visible: SysStats.gpuReady && SysStats.gpuTempMissing
                                         anchors.baseline: parent.children[0].baseline
-                                        text: SysStats.gpuTempMissing ? "%" : "°"
+                                        text: "%"
                                         textFormat: Text.PlainText
                                         color: Theme.color.textMuted
                                         font.family: Theme.font.mono
@@ -340,6 +349,7 @@ Item {
                                     Layout.alignment: Qt.AlignRight
                                     horizontalAlignment: Text.AlignRight
                                     elide: Text.ElideRight
+                                    visible: SysStats.gpuAsleep || (SysStats.hardwareLabel.indexOf(SysStats.gpuName) < 0)
                                     text: SysStats.gpuAsleep ? "SUSPENDED" : SysStats.gpuName
                                     textFormat: Text.PlainText
                                     color: SysStats.gpuAsleep ? Theme.color.textMuted : Theme.color.textSecondary
@@ -354,19 +364,24 @@ Item {
                         }
 
                         Item {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.alignment: root.fullWidthGraphs ? Qt.AlignLeft : Qt.AlignHCenter
+                            Layout.fillWidth: root.fullWidthGraphs
                             implicitWidth: gpuSpark.implicitWidth
                             implicitHeight: gpuSpark.implicitHeight
 
-                            DotGrid {
+                            HistoryGraph {
                                 id: gpuSpark
-                                cols: root.sparkCols
+                                width: root.fullWidthGraphs ? parent.width : implicitWidth
+                                cols: root.fullWidthGraphs
+                                    ? Math.max(root.sparkCols, Math.floor((width - dotSize) / pitch) + 1)
+                                    : root.sparkCols
                                 rows: root.sparkRows
                                 pitch: Theme.dots.specs?.bar?.pitch ?? 4
                                 dotSize: Theme.dots.specs?.bar?.size ?? 2
-                                round: false
+                                values: SysStats.gpuHistory
+                                maxValue: 100
+                                hasData: SysStats.gpuReady
                                 revision: SysStats.sampleRev + (root.sparkRows * 100000) + (SysStats.gpuAsleep ? 500000 : 0)
-                                lit: (x, y) => SysStats.gpuReady ? root.sparkDot(SysStats.gpuHistory, 100, x, y) : 0
                             }
 
                             Text {
@@ -406,29 +421,13 @@ Item {
 
                     Item { Layout.fillWidth: true }
 
-                    DotGrid {
-                        readonly property int count: Math.max(1, SysStats.threadCount)
-                        cols: count * 3 - 1
+                    ThreadMatrix {
+                        count: SysStats.threadCount
                         rows: root.threadRows
+                        usages: SysStats.threadUsages
+                        revision: SysStats.sampleRev
                         pitch: Theme.dots.specs?.bar?.pitch ?? 4
                         dotSize: Theme.dots.specs?.bar?.size ?? 2
-                        round: false
-                        revision: SysStats.sampleRev
-                        lit: (x, y) => {
-                            if ((x % 3) === 2)
-                                return 0;
-                            const idx = Math.floor(x / 3);
-                            const u = SysStats.threadUsages[idx] ?? 0;
-                            if (u <= 0)
-                                return 0;
-                            const h = Math.max(1, Math.min(root.threadRows, Math.round((u / 100) * root.threadRows)));
-                            const thr = root.threadRows - h;
-                            if (y === thr)
-                                return 2;
-                            if (y > thr)
-                                return u >= 90 ? Theme.color.error : (u >= 75 ? Theme.color.warning : 1);
-                            return 0;
-                        }
                     }
 
                     Item { Layout.fillWidth: true }
@@ -550,19 +549,14 @@ Item {
                                 renderType: Text.NativeRendering
                             }
 
-                            DotGrid {
+                            Meter {
                                 Layout.fillWidth: true
                                 cols: root.meterCols
                                 rows: root.meterRows
                                 pitch: Theme.dots.specs?.bar?.pitch ?? 4
                                 dotSize: Theme.dots.specs?.bar?.size ?? 2
-                                round: false
-                                revision: parent.litCols
-                                lit: (x, y) => {
-                                    if (x >= parent.litCols)
-                                        return 0;
-                                    return x === parent.litCols - 1 ? 2 : 1;
-                                }
+                                tip: true
+                                value: Math.max(0, Math.min(1, modelData.pct / 100))
                             }
 
                             Row {
@@ -618,19 +612,14 @@ Item {
                                 renderType: Text.NativeRendering
                             }
 
-                            DotGrid {
+                            Meter {
                                 Layout.fillWidth: true
                                 cols: root.meterCols
                                 rows: root.meterRows
                                 pitch: Theme.dots.specs?.bar?.pitch ?? 4
                                 dotSize: Theme.dots.specs?.bar?.size ?? 2
-                                round: false
-                                revision: parent.litCols
-                                lit: (x, y) => {
-                                    if (x >= parent.litCols)
-                                        return 0;
-                                    return x === parent.litCols - 1 ? 2 : 1;
-                                }
+                                tip: true
+                                value: Math.max(0, Math.min(1, modelData.pct / 100))
                             }
 
                             Row {
@@ -702,15 +691,18 @@ Item {
                             }
                         }
 
-                        DotGrid {
-                            Layout.alignment: Qt.AlignHCenter
-                            cols: root.sparkCols
+                        HistoryGraph {
+                            Layout.alignment: root.fullWidthGraphs ? Qt.AlignLeft : Qt.AlignHCenter
+                            Layout.fillWidth: root.fullWidthGraphs
+                            cols: root.fullWidthGraphs
+                                ? Math.max(root.sparkCols, Math.floor((width - dotSize) / pitch) + 1)
+                                : root.sparkCols
                             rows: root.sparkRows
                             pitch: Theme.dots.specs?.bar?.pitch ?? 4
                             dotSize: Theme.dots.specs?.bar?.size ?? 2
-                            round: false
+                            values: SysStats.downHistory
+                            maxValue: root.downSparkMax
                             revision: SysStats.sampleRev + (root.sparkRows * 100000)
-                            lit: (x, y) => root.sparkDot(SysStats.downHistory, root.downSparkMax, x, y)
                         }
                     }
 
@@ -746,15 +738,18 @@ Item {
                             }
                         }
 
-                        DotGrid {
-                            Layout.alignment: Qt.AlignHCenter
-                            cols: root.sparkCols
+                        HistoryGraph {
+                            Layout.alignment: root.fullWidthGraphs ? Qt.AlignLeft : Qt.AlignHCenter
+                            Layout.fillWidth: root.fullWidthGraphs
+                            cols: root.fullWidthGraphs
+                                ? Math.max(root.sparkCols, Math.floor((width - dotSize) / pitch) + 1)
+                                : root.sparkCols
                             rows: root.sparkRows
                             pitch: Theme.dots.specs?.bar?.pitch ?? 4
                             dotSize: Theme.dots.specs?.bar?.size ?? 2
-                            round: false
+                            values: SysStats.upHistory
+                            maxValue: root.upSparkMax
                             revision: SysStats.sampleRev + (root.sparkRows * 100000)
-                            lit: (x, y) => root.sparkDot(SysStats.upHistory, root.upSparkMax, x, y)
                         }
                     }
                 }

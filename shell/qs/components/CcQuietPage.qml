@@ -241,16 +241,23 @@ ColumnLayout {
                 model: [
                     { id: "30m", label: "30m" },
                     { id: "1h", label: "1h" },
-                    { id: "tomorrow", label: "Tomorrow" },
+                    { id: "tomorrow", label: "Until " + TimeFormat.time(new Date(2026, 0, 1, 7, 0, 0), false, false) },
                     { id: "indefinite", label: "Until off" }
                 ]
 
                 delegate: SettingsAction {
                     required property var modelData
+                    readonly property bool isActive: Quiet.active && Quiet.mode === modelData.id
+
                     Layout.fillWidth: true
                     text: modelData.label
-                    active: Quiet.active && Quiet.mode === modelData.id
-                    onClicked: Quiet.setMode(modelData.id)
+                    active: isActive
+                    onClicked: {
+                        if (isActive)
+                            Quiet.setEnabled(false);
+                        else
+                            Quiet.setMode(modelData.id);
+                    }
                 }
             }
         }
@@ -377,16 +384,16 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: cc.sectionGap ?? 8
 
-                SettingsField {
+                TimeField {
                     Layout.fillWidth: true
                     fieldName: "Quiet until time"
-                    text: root.untilText
-                    placeholderText: "HH:MM"
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                    font.features: ({ "tnum": 1 })
-                    onTextChanged: root.untilText = text
-                    onAccepted: root._applyUntil()
+                    bounds: root
+                    value: root.untilText
+                    onTimeCommitted: next => {
+                        root.untilText = next;
+                        root.actionError = "";
+                    }
+                    onInvalidInput: msg => { root.actionError = msg; }
                 }
 
                 SettingsAction {
@@ -414,7 +421,7 @@ ColumnLayout {
                         ? (root.untilTarget.dayLabel + " · " + TimeFormat.time(root.untilTarget.date))
                         : "Use 24-hour HH:MM"
                     textFormat: Text.PlainText
-                    color: root.untilTarget ? Theme.color.textSecondary : Theme.color.error
+                    color: root.untilTarget ? Theme.color.textSecondary : Theme.color.errorText
                     font.family: Theme.font.mono
                     font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                     font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
@@ -450,17 +457,17 @@ ColumnLayout {
                         renderType: Text.NativeRendering
                     }
 
-                    SettingsField {
+                    TimeField {
                         Layout.fillWidth: true
                         fieldName: "Quiet range start time"
+                        bounds: root
                         enabled: !Quiet.hasRange
-                        text: root.rangeFromText
-                        placeholderText: "HH:MM"
-                        font.family: Theme.font.mono
-                        font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                        font.features: ({ "tnum": 1 })
-                        onTextChanged: root.rangeFromText = text
-                        onAccepted: root._applyOrClearRange()
+                        value: root.rangeFromText
+                        onTimeCommitted: next => {
+                            root.rangeFromText = next;
+                            root.actionError = "";
+                        }
+                        onInvalidInput: msg => { root.actionError = msg; }
                     }
                 }
 
@@ -479,17 +486,17 @@ ColumnLayout {
                         renderType: Text.NativeRendering
                     }
 
-                    SettingsField {
+                    TimeField {
                         Layout.fillWidth: true
                         fieldName: "Quiet range end time"
+                        bounds: root
                         enabled: !Quiet.hasRange
-                        text: root.rangeToText
-                        placeholderText: "HH:MM"
-                        font.family: Theme.font.mono
-                        font.pixelSize: Theme.fontSizes.mono.body ?? 12
-                        font.features: ({ "tnum": 1 })
-                        onTextChanged: root.rangeToText = text
-                        onAccepted: root._applyOrClearRange()
+                        value: root.rangeToText
+                        onTimeCommitted: next => {
+                            root.rangeToText = next;
+                            root.actionError = "";
+                        }
+                        onInvalidInput: msg => { root.actionError = msg; }
                     }
                 }
             }
@@ -514,7 +521,7 @@ ColumnLayout {
                         text: root.rangeStatusText
                         textFormat: Text.PlainText
                         color: (!Quiet.hasRange && !root.rangeResolved)
-                            ? Theme.color.error
+                            ? Theme.color.errorText
                             : Theme.color.textSecondary
                         font.family: Theme.font.mono
                         font.pixelSize: Theme.fontSizes.mono.caption ?? 10
@@ -588,6 +595,7 @@ ColumnLayout {
         }
 
         QuietScheduleEditor {
+            bounds: root
             id: scheduleEditor
             Layout.fillWidth: true
             compact: true

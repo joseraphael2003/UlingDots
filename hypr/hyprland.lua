@@ -16,9 +16,11 @@ require("core_binds")
 require("binds")
 require("rules")
 require("look")
+require("glass")
 require("bars")
 require("moveresize")
 require("snap")
+require("workspaces")
 require("autostart")
 
 hl.config({

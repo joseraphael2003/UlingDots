@@ -31,7 +31,7 @@ Rectangle {
         ? implicitHeight
         : (contentRow.implicitWidth + padX * 2)
     radius: pill ? (Theme.radius.pill ?? 999) : (Theme.radius.control ?? 8)
-    opacity: enabled ? 1.0 : 0.45
+    opacity: 1.0
 
     activeFocusOnTab: enabled
     Accessible.role: Accessible.Button
@@ -58,16 +58,20 @@ Rectangle {
     }
 
     color: {
+        if (!enabled)
+            return variant === "ghost" ? "transparent" : Theme.color.tile;
         if (isPrimary)
-            return (hovered && enabled) ? Qt.lighter(Theme.color.accent, 1.1) : Theme.color.accent;
+            return hovered ? Theme.color.accentHover : Theme.color.accent;
         if (variant === "ghost")
-            return (hovered && enabled) ? Theme.color.hover : "transparent";
-        return (hovered && enabled) ? Theme.color.hover : Theme.color.tile;
+            return hovered ? Theme.color.hover : "transparent";
+        return hovered ? Theme.color.hover : Theme.color.tile;
     }
-    border.width: isPrimary ? (activeFocus ? Theme.hairlineWidth : 0) : Theme.hairlineWidth
-    border.color: activeFocus
-        ? (isPrimary ? Theme.color.text : Theme.color.accent)
-        : (isPrimary ? "transparent" : (danger ? Theme.color.error : Theme.color.hairline))
+    border.width: (!enabled && variant === "ghost") ? 0 : (isPrimary && enabled ? (activeFocus ? Theme.hairlineWidth : 0) : Theme.hairlineWidth)
+    border.color: !enabled
+        ? (variant === "ghost" ? "transparent" : Theme.color.hairline)
+        : activeFocus
+            ? (isPrimary ? Theme.color.text : Theme.color.accent)
+            : (isPrimary ? "transparent" : (danger ? Theme.color.error : Theme.color.hairline))
 
     Behavior on color {
         ColorAnimation {
@@ -85,26 +89,30 @@ Rectangle {
             name: root.iconName
             size: root.iconSize
             fill: root.iconFill
-            color: root.isPrimary
-                ? Theme.color.textOnAccent
-                : root.danger
-                    ? Theme.color.error
-                    : root.variant === "ghost"
-                        ? (root.hovered ? Theme.color.text : Theme.color.textSecondary)
-                        : Theme.color.text
+            color: !root.enabled
+                ? Theme.color.textMuted
+                : root.isPrimary
+                    ? Theme.color.textOnAccent
+                    : root.danger
+                        ? Theme.color.error
+                        : root.variant === "ghost"
+                            ? (root.hovered ? Theme.color.text : Theme.color.textSecondary)
+                            : Theme.color.text
         }
 
         Text {
             visible: root.text.length > 0
             text: root.text
             textFormat: Text.PlainText
-            color: root.isPrimary
-                ? Theme.color.textOnAccent
-                : root.danger
-                    ? Theme.color.error
-                    : root.variant === "ghost"
-                        ? (root.hovered ? Theme.color.text : Theme.color.textSecondary)
-                        : Theme.color.text
+            color: !root.enabled
+                ? Theme.color.textMuted
+                : root.isPrimary
+                    ? Theme.color.textOnAccent
+                    : root.danger
+                        ? Theme.color.errorText
+                        : root.variant === "ghost"
+                            ? (root.hovered ? Theme.color.text : Theme.color.textSecondary)
+                            : Theme.color.text
             font.family: Theme.font.ui
             font.pixelSize: Theme.fontSizes.ui.caption ?? 11
             font.features: ({ "tnum": 1 })
@@ -119,8 +127,10 @@ Rectangle {
         enabled: root.enabled
         hoverEnabled: true
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-        // Buttons take no focus from the mouse, so a number still being typed is stored first.
-        onPressed: root.Window.activeFocusItem?.commitTyped?.()
-        onClicked: root.clicked()
+        // Buttons take no focus from the mouse, so a value still being typed is stored first.
+        // If it is refused, the click only shows why.
+        property bool refused: false
+        onPressed: refused = root.Window.activeFocusItem?.commitTyped?.() === false
+        onClicked: if (!refused) root.clicked()
     }
 }

@@ -7,15 +7,13 @@ import Quickshell.Wayland
 import qs.components
 import qs.services
 
-// Primary-screen details anchored under the AI usage island.
+// Details, below the AI usage item of the top bar.
 PanelWindow {
     id: root
 
     property bool shown: false
 
     readonly property var tokens: Theme.component?.aiUsage
-    readonly property var anchorIslands: ShellRegistry.islandsFor(root.screen?.name ?? "")
-    readonly property bool anchorShown: anchorIslands?.aiUsageShown ?? false
     readonly property real panelWidth: tokens?.popupWidth ?? 360
     readonly property real padX: tokens?.popupPadX ?? 12
     readonly property real padY: tokens?.popupPadY ?? 12
@@ -32,15 +30,14 @@ PanelWindow {
     readonly property int bottomShadowPad: shadowBlur + shadowOffsetY
     readonly property real panelMaxHeight: Math.max(1, (screen?.height ?? Infinity) - topOffset - bottomShadowPad)
     readonly property real targetX: {
-        const anchorX = anchorIslands?.aiUsageLeftX ?? sideGap;
+        const anchorX = ShellRegistry.popupAnchorX("aiUsagePopup", sideGap);
         const screenW = root.screen?.width ?? 2560;
         const maxX = Math.max(sideGap, screenW - sideGap - panelWidth);
         return Math.round(Math.max(sideGap, Math.min(maxX, anchorX)));
     }
 
     function open() {
-        if (anchorShown)
-            shown = true;
+        shown = true;
     }
 
     function close() {
@@ -54,10 +51,6 @@ PanelWindow {
             open();
     }
 
-    onAnchorShownChanged: {
-        if (!anchorShown)
-            close();
-    }
     onShownChanged: {
         AiUsage.panelVisible = shown;
         if (shown) {
@@ -119,7 +112,7 @@ PanelWindow {
             offset: Qt.vector2d(0, root.shadowOffsetY)
             blur: root.shadowBlur
             radius: panel.radius
-            color: Theme.popupShadowColor ?? Theme.c("rgba(0,0,0,0.40)")
+            color: Theme.popupShadowColor
         }
 
         Rectangle {
@@ -129,9 +122,9 @@ PanelWindow {
             width: root.panelWidth
             height: contentLoader.item ? Math.min(root.panelMaxHeight, Math.ceil(contentLoader.item.contentHeight)) : 1
             radius: Theme.radius?.outer ?? 20
-            color: Theme.color?.surface ?? Theme.c("rgba(13,13,15,0.90)")
-            border.width: Theme.hairlineWidth ?? 1
-            border.color: Theme.color?.hairline ?? Theme.c("rgba(255,255,255,0.09)")
+            color: Theme.color.panel
+            border.width: Theme.hairlineWidth
+            border.color: Theme.color.hairline
             clip: true
 
             Loader {
@@ -152,7 +145,7 @@ PanelWindow {
 
     component MonoLabel: Text {
         textFormat: Text.PlainText
-        color: Theme.color?.textSecondary ?? "#A1A1AA"
+        color: Theme.color.textSecondary
         font.family: Theme.font?.mono ?? "Space Mono"
         font.pixelSize: Theme.fontSizes?.mono?.caption ?? 10
         font.features: ({ "tnum": 1 })
@@ -161,7 +154,7 @@ PanelWindow {
 
     component UiLabel: Text {
         textFormat: Text.PlainText
-        color: Theme.color?.text ?? "#F5F5F7"
+        color: Theme.color.text
         font.family: Theme.font?.ui ?? "Space Grotesk"
         font.pixelSize: Theme.fontSizes?.ui?.menu ?? 12
         renderType: Text.NativeRendering
@@ -213,7 +206,7 @@ PanelWindow {
 
     component ModelHeading: MonoLabel {
         Layout.bottomMargin: root.tokens?.popupGroupHeadingGap ?? 4
-        color: Theme.color?.textMuted ?? "#6E6E76"
+        color: Theme.color.textMuted
         font.letterSpacing: (Theme.fontSizes?.mono?.caption ?? 10) * (Theme.tracking?.label ?? 0.08)
     }
 
@@ -243,29 +236,25 @@ PanelWindow {
             Layout.fillWidth: true
         }
 
-        DotGrid {
+        Meter {
             visible: metricRow.modelData.value === ""
             Layout.fillWidth: true
-            // Use the space left by the labels, not the grid's content width.
             Layout.preferredWidth: 0
-            implicitWidth: 0 // width comes from the layout; cols follow it
-            cols: Math.floor(width / pitch)
+            implicitWidth: 0
             rows: root.tokens?.popupMeterRows ?? 3
             pitch: Theme.dots?.specs?.bar?.pitch ?? 4
             dotSize: Theme.dots?.specs?.bar?.size ?? 2
-            round: false
-            accentColor: metricRow.accent
-            revision: Math.max(0, Math.round(metricRow.modelData.leftPct * cols / 100))
-            lit: (x, y) => x < revision ? 1 : 0
+            fillColor: metricRow.accent
+            value: Math.max(0, Math.min(1, metricRow.modelData.leftPct / 100))
         }
 
         MonoLabel {
             Layout.preferredWidth: Math.max(root.tokens?.popupValueWidth ?? 36, implicitWidth)
             horizontalAlignment: Text.AlignRight
             text: metricRow.modelData.value || `${metricRow.warn || metricRow.critical ? "!" : ""}${metricRow.modelData.leftPct}%`
-            color: metricRow.critical ? (Theme.color?.error ?? "#FF3B30")
-                : metricRow.warn ? (Theme.color?.warning ?? "#FFB000")
-                : (Theme.color?.text ?? "#F5F5F7")
+            color: metricRow.critical ? Theme.color.errorText
+                : metricRow.warn ? Theme.color.warningText
+                : Theme.color.text
             font.pixelSize: Theme.fontSizes?.mono?.body ?? 12
         }
 

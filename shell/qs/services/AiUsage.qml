@@ -12,7 +12,7 @@ import qs.modules
 Singleton {
     id: root
 
-    readonly property bool islandVisible: ShellRegistry.islandInstances.some(island => island.aiUsageShown)
+    readonly property bool islandVisible: ShellRegistry.islandInstances.some(bar => bar.shows("aiUsage"))
     property bool panelVisible: false
     property bool widgetVisible: false // set by DesktopWidgets
     readonly property bool active: islandVisible || panelVisible || widgetVisible

@@ -31,11 +31,15 @@ Item {
     readonly property string resolvedIconSource: {
         const appIcon = notification?.appIcon ?? "";
         const hintName = (notification?.desktopEntry || notification?.appName || "").trim();
+        if (Windows.isSettingsIcon(appIcon) || Windows.isSettingsIcon(hintName))
+            return Windows.settingsGearSource();
         let entry = Windows.desktopEntryFor(hintName);
         if (!entry && hintName.length > 0) {
             const lower = hintName.toLowerCase();
             entry = Apps.all.find(e => (e.name ?? "").toLowerCase() === lower) ?? null;
         }
+        if (Windows.isSettingsIcon(entry?.id) || Windows.isSettingsIcon(entry?.icon))
+            return Windows.settingsGearSource();
         const fallbackIcon = entry?.icon
             ? (entry.icon.startsWith("/") ? ("file://" + entry.icon) : Quickshell.iconPath(entry.icon, "dialog-information"))
             : Quickshell.iconPath("dialog-information", "application-x-executable");
@@ -94,32 +98,23 @@ Item {
         }
     }
 
-    // Well-backed 9x9 dot-matrix status glyph (critical error or transfer progress).
-    Rectangle {
+    // 9x9 dot-matrix status glyph in Dots; plain Material symbol in Segmented / Level.
+    StatusGlyph {
         anchors.fill: parent
         visible: root.useErrorGlyph || root.useTransferGlyph
-        radius: Theme.radius.control ?? 8
-        color: Theme.color.well
-
-        DotGrid {
-            anchors.centerIn: parent
-            cols: Theme.dots.grids?.status ?? 9
-            rows: Theme.dots.grids?.status ?? 9
-            pitch: Theme.dots.specs?.status?.pitch ?? 3
-            dotSize: Theme.dots.specs?.status?.size ?? 2
-            round: false
-            revision: (root.useErrorGlyph ? 1 : 0) + (root.useTransferGlyph ? 2 : 0)
-            lit: (x, y) => {
-                if (root.useErrorGlyph)
-                    return (y >= 1 && y <= 7 && (x === y || x === 8 - y)) ? Theme.color.error : 0;
-                const ch = root.transferPattern[y]?.[x] ?? ".";
-                if (ch === "@")
-                    return 1;
-                if (ch === "#")
-                    return 2;
-                return 0;
-            }
-        }
+        size: Math.min(width, height)
+        iconName: root.useErrorGlyph ? "error" : "swap_horiz"
+        iconColor: root.useErrorGlyph ? Theme.color.error : Theme.color.accent
+        iconScale: 0.62
+        errorX: root.useErrorGlyph
+        pattern: root.transferPattern
+        cols: Theme.dots.grids?.status ?? 9
+        rows: Theme.dots.grids?.status ?? 9
+        pitch: Theme.dots.specs?.status?.pitch ?? 3
+        dotSize: Theme.dots.specs?.status?.size ?? 2
+        well: true
+        wellRadius: Theme.radius.control ?? 8
+        revision: (root.useErrorGlyph ? 1 : 0) + (root.useTransferGlyph ? 2 : 0)
     }
 
     // Standard application icon.

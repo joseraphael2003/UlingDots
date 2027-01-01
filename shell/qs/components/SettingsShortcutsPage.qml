@@ -66,10 +66,13 @@ ColumnLayout {
     }
 
     // Description of another shortcut that already uses `candidate`, or "".
+    // Skips the sleeping workspaces group when workspaces are turned off.
     function findConflict(defaultKeys, candidate) {
         const wanted = Settings.canonicalKey(candidate);
         for (const bind of bindings) {
             if (bind.keys === defaultKeys)
+                continue;
+            if (!Settings.workspacesEnabled && bind.group === "workspaces")
                 continue;
             const eff = effectiveKeysFor(bind.keys);
             if (eff && Settings.canonicalKey(eff) === wanted)
@@ -277,6 +280,7 @@ ColumnLayout {
                 effectiveTokens: root.keyTokens(effective)
                 defaultDisplay: root.formatKeys(modelData.keys)
                 locked: modelData.locked === true
+                sleeping: !Settings.workspacesEnabled && modelData.group === "workspaces"
                 overridden: root.isOverridden(modelData.keys)
                 unbound: effective === ""
                 recording: root.recordingKey === modelData.keys

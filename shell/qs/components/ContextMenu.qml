@@ -355,7 +355,7 @@ PanelWindow {
                 text: rowRoot.itemData?.label ?? ""
                 textFormat: Text.PlainText
                 color: rowRoot.isDanger
-                    ? Theme.color.error
+                    ? Theme.color.errorText
                     : ((rowRoot.hovered || rowRoot.focusedRow || rowRoot.isActive) ? Theme.color.text : Theme.color.textSecondary)
                 font.family: Theme.font.ui
                 font.pixelSize: Theme.fontSizes.ui.menu ?? 12
@@ -462,7 +462,7 @@ PanelWindow {
             width: root.cardWidth
             height: root.cardHeight
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true
@@ -621,7 +621,7 @@ PanelWindow {
             width: root.subWidth
             height: root.subHeight
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true

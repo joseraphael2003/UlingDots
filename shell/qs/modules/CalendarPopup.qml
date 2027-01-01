@@ -37,8 +37,8 @@ PanelWindow {
     readonly property real weekPillTextOffsetY: Theme.component.calendar?.weekPillTextOffsetY ?? -1
     readonly property real weekColWidth: Theme.component.calendar?.weekColWidth ?? 24
     readonly property real dowHeight: Theme.component.calendar?.dowHeight ?? 20
-    readonly property real dayHeight: Theme.component.calendar?.dayHeight ?? 32
-    readonly property real dayNumberOffsetY: Theme.component.calendar?.dayNumberOffsetY ?? -2
+    readonly property real dayHeight: Math.round((Theme.component.calendar?.dayHeight ?? 32) * Math.max(1, Theme.textScale))
+    readonly property real dayNumberOffsetY: Theme.textScale > 1.05 ? -3 : (Theme.component.calendar?.dayNumberOffsetY ?? -2)
     readonly property real gridGap: Theme.component.calendar?.gridGap ?? 4
     readonly property real eventDotSize: Theme.component.calendar?.eventDotSize ?? 3
     readonly property real eventDotGap: Theme.component.calendar?.eventDotGap ?? 2
@@ -53,7 +53,7 @@ PanelWindow {
     readonly property real agendaStripeWidth: Theme.component.calendar?.agendaStripeWidth ?? 2
     readonly property real agendaStripeInset: Theme.component.calendar?.agendaStripeInset ?? 4
     readonly property int agendaMaxRows: Theme.component.calendar?.agendaMaxRows ?? 4
-    readonly property real agendaTimeWidth: Theme.component.calendar?.agendaTimeWidth ?? 76
+    readonly property real agendaTimeWidth: Math.round((Theme.component.calendar?.agendaTimeWidth ?? 76) * Math.max(1, Theme.textScale))
     readonly property real agendaTagMaxWidth: Theme.component.calendar?.agendaTagMaxWidth ?? 104
     readonly property real agendaScrollWidth: Theme.component.calendar?.agendaScrollWidth ?? 2
     readonly property real agendaScrollMinHeight: Theme.component.calendar?.agendaScrollMinHeight ?? 12
@@ -230,7 +230,7 @@ PanelWindow {
             width: root.panelWidth
             height: contentLoader.item ? Math.min(root.surfaceHeight, Math.ceil(contentLoader.item.contentHeight)) : 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true
@@ -333,8 +333,8 @@ PanelWindow {
                             text: root.monthTitle
                             textFormat: Text.PlainText
                             color: titleMouse.containsMouse ? Theme.color.text : Theme.color.text
-                            font.family: Theme.font.ui
-                            font.pixelSize: Theme.fontSizes.ui.title ?? 15
+                            font.family: Theme.font.hero
+                            font.pixelSize: Theme.fontSizes.heading
                             verticalAlignment: Text.AlignVCenter
                             lineHeight: 1.0
                             renderType: Text.NativeRendering
@@ -549,9 +549,11 @@ PanelWindow {
 
                             Text {
                                 Layout.preferredWidth: root.weekColWidth
-                                Layout.preferredHeight: root.dayHeight
+                                Layout.preferredHeight: root.dayHeight - root.rangeBandHeight - root.rangeBandGap
+                                Layout.alignment: Qt.AlignTop
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
+                                topPadding: 0
                                 text: String(wkRow.modelData.week)
                                 textFormat: Text.PlainText
                                 color: wkRow.modelData.isCurrentWeek ? Theme.color.textSecondary : Theme.color.textMuted
@@ -635,7 +637,9 @@ PanelWindow {
                                                     width: root.eventDotSize
                                                     height: width
                                                     radius: width / 2
-                                                    color: Theme.color.calendar[dayCell.categories[index]] ?? "transparent"
+                                                    color: dayCell.modelData.isToday
+                                                        ? Theme.color.textOnAccent
+                                                        : (Theme.color.calendar[dayCell.categories[index]] ?? "transparent")
                                                 }
                                             }
                                         }
@@ -794,7 +798,9 @@ PanelWindow {
                                 }
 
                                 AgendaLabel {
+                                    Layout.preferredWidth: Math.min(implicitWidth, root.agendaTagMaxWidth)
                                     Layout.maximumWidth: root.agendaTagMaxWidth
+                                    elide: Text.ElideRight
                                     horizontalAlignment: Text.AlignRight
                                     text: eventRow.modelData.tag
                                 }
@@ -825,7 +831,7 @@ PanelWindow {
 
                     AgendaLabel {
                         text: "!"
-                        color: Theme.color.warning
+                        color: Theme.color.warningText
                         Accessible.ignored: true
                     }
 

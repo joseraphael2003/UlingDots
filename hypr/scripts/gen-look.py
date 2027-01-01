@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -12,8 +13,48 @@ import tempfile
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-TOKENS_PATH = ROOT_DIR / "shell" / "tokens.json"
+THEME_PATH = ROOT_DIR / "scripts" / "theme.py"
 OUT_PATH = ROOT_DIR / "hypr" / "look.lua"
+
+WINDOW_DEFAULTS = {"titleBars": True, "barHeight": 30, "titleAlign": "center", "buttonSide": "right",
+                   "buttonStyle": "dots", "rounding": 12, "border": 1, "accentBorder": False, "gaps": "standard"}
+GLYPH_BUTTON_SIZE = 18  # fits the lowest bar (24 px) and leaves an 11 px glyph (hyprbars: 0.62 * size)
+DIM_NAMESPACE = ("^uling-dots-(launcher|runner|switcher|dock-menu|"
+                 "popup-(ai-usage|calendar|clock|clipboard|dock-preview|media|menu|sysmonitor|tray|weather)|"
+                 "popover|notif|control|overlay).*$")
+
+
+def theme_module():
+    spec = importlib.util.spec_from_file_location("uling_theme", THEME_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_input(path: str | None) -> tuple[dict, object]:
+    theme = theme_module()
+    if path is None:
+        return theme.resolve({}), theme
+    try:
+        raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"cannot read tokens: {error}") from error
+    if not isinstance(data, dict):
+        raise ValueError("tokens must be a JSON object")
+    return data, theme
+
+
+def window_options(data: dict) -> dict:
+    """desktop-settings.py has checked these."""
+    return {**WINDOW_DEFAULTS, **data.get("windows", {})}
+
+
+def dim_of(data: dict) -> bool:
+    dim = data.get("dim", False)
+    if type(dim) is not bool:
+        raise ValueError("dim must be true or false")
+    return dim
 
 HEX_RE = re.compile(r"^#([0-9a-fA-F]{6})$")
 RGBA_RE = re.compile(
@@ -65,6 +106,11 @@ def format_float(value: float) -> str:
     """Format a float cleanly without unnecessary trailing zeroes."""
     text = f"{value:.4f}".rstrip("0").rstrip(".")
     return text if "." in text else f"{text}.0"
+
+
+def lua_string(value: str) -> str:
+    return '"' + ''.join(f"\\{b:03d}" if b < 32 or b >= 127 else '\\' + chr(b) if b in (34, 92) else chr(b)
+                         for b in str(value).encode()) + '"'
 
 
 def validate_motion(motion: dict) -> None:
@@ -131,7 +177,7 @@ def generate_lua(tokens: dict) -> str:
     e_exit = motion["ease"]["exit"]
     e_linear = motion["ease"]["linear"]
 
-    ui_font = font["ui"]["family"]
+    ui_font = lua_string(font["ui"]["family"])
     ui_caption_size = int(font["ui"]["sizes"]["caption"])
 
     return f"""-- GENERATED FILE — do not edit by hand.
@@ -190,14 +236,14 @@ hl.config({{
 
         blur = {{
             enabled                   = true,
-            size                      = 7,
-            passes                    = 3,
+            size                      = {int(tokens["blur"]["size"])},
+            passes                    = {int(tokens["blur"]["passes"])},
             new_optimizations         = true,
             xray                      = false,
             ignore_opacity            = true,
             noise                     = 0.015,
             contrast                  = 0.88,
-            brightness                = 0.85,
+            brightness                = {format_float(float(tokens["blur"]["brightness"]))},
             vibrancy                  = 0.12,
             vibrancy_darkness         = 0.20,
             special                   = false,
@@ -216,7 +262,7 @@ hl.config({{
             border_locked_inactive = "{border_inactive}",
         }},
         groupbar = {{
-            font_family      = "{ui_font}",
+            font_family      = {ui_font},
             font_size        = {ui_caption_size},
             gradients        = false,
             height           = 18,
@@ -326,40 +372,222 @@ hl.layer_rule({{
 """
 
 
-def resolve_accent(tokens: dict, preset_id: str | None, accent: str | None, on_accent: str | None) -> None:
-    """Apply an accent override to the in-memory tokens only (tokens.json is never written)."""
+def gaps_for(tokens: dict, preset: str) -> tuple[int, int, int, int]:
+    """(inner, side, bottom, top). The top always clears the islands."""
+    island, dock, popup = tokens["layout"]["island"], tokens["layout"]["dock"], tokens["layout"]["popup"]
+    top = int(island["topGap"]) + int(island["height"]) + int(popup["gapBelowIsland"])
+    if preset == "standard":
+        return int(island["gap"]) // 2, int(island["sideGap"]), int(dock["bottomGap"]), top
+    inner, outer = {"none": (0, 0), "tight": (2, 6), "spacious": (8, 20)}[preset]
+    return inner, outer, outer, top
+
+
+def generate_override_lua(tokens: dict, windows: dict, dim: bool) -> str:
+    """Everything look.lua sets that depends on the resolved theme or the window choices."""
     color = tokens["color"]
-    if preset_id:
-        presets = {p["id"]: p for p in color.get("accentPresets", [])}
-        if preset_id not in presets:
-            raise ValueError(f"Unknown accent preset: {preset_id!r}")
-        color["accent"] = presets[preset_id]["accent"]
-        color["onAccent"] = presets[preset_id]["onAccent"]
-    for key, value in (("accent", accent), ("onAccent", on_accent)):
-        if value:
-            if not HEX_RE.match(value):
-                raise ValueError(f"Accent colours must be #RRGGBB, got {value!r}")
-            color[key] = value
-
-
-def generate_accent_override_lua(tokens: dict) -> str:
-    """Only the accent-coloured options of look.lua, loadable after it (no curves/animations/rules)."""
-    accent = to_hypr_rgba(tokens["color"]["accent"])
-    return f"""-- Accent override generated by hypr/scripts/gen-look.py --override-only
+    hairline = tokens["hairline"]
+    elevation = tokens["elevation"]
+    font = tokens["font"]
+    accent = to_hypr_rgba(color["accent"])
+    border_active = accent if windows["accentBorder"] else to_hypr_rgba(hairline["focus"])
+    border_inactive = to_hypr_rgba(hairline["rest"])
+    tile = to_hypr_rgba(color["tile"])
+    text = to_hypr_rgba(color["text"])
+    text_muted = to_hypr_rgba(color["textMuted"])
+    shadow_active = to_hypr_rgba(elevation["popupShadow"]["color"])
+    shadow_inactive = to_hypr_rgba(elevation["popupShadow"]["color"], alpha_override=0.625 * extract_alpha(elevation["popupShadow"]["color"]))
+    dim_scrim = format_float(extract_alpha(elevation["modalScrim"]["color"]))
+    gaps_in, gaps_side, gaps_bottom, gaps_top = gaps_for(tokens, windows["gaps"])
+    rounding = int(windows["rounding"])
+    ui_font = lua_string(font["ui"]["family"])
+    ui_caption_size = int(font["ui"]["sizes"]["caption"])
+    blur = tokens["blur"]
+    source = f"""-- Theme override generated by hypr/scripts/gen-look.py --override-only
 hl.config({{
+    general = {{
+        border_size = {int(windows["border"])},
+        gaps_in     = {gaps_in},
+        gaps_out    = {{ top = {gaps_top}, right = {gaps_side}, bottom = {gaps_bottom}, left = {gaps_side} }},
+        col = {{
+            active_border   = "{border_active}",
+            inactive_border = "{border_inactive}",
+        }},
+    }},
+
+    decoration = {{
+        rounding   = {rounding},
+        dim_special = {dim_scrim},
+        dim_around  = {dim_scrim},
+        shadow = {{
+            range          = {int(elevation["popupShadow"]["blur"])},
+            color          = "{shadow_active}",
+            color_inactive = "{shadow_inactive}",
+            offset         = {{ 0, {int(elevation["popupShadow"]["y"])} }},
+        }},
+        blur = {{
+            size       = {int(blur["size"])},
+            passes     = {int(blur["passes"])},
+            brightness = {format_float(float(blur["brightness"]))},
+        }},
+    }},
+
     group = {{
         col = {{
-            border_locked_active = "{accent}",
+            border_active          = "{border_active}",
+            border_inactive        = "{border_inactive}",
+            border_locked_active   = "{accent}",
+            border_locked_inactive = "{border_inactive}",
         }},
         groupbar = {{
+            font_family         = {ui_font},
+            font_size           = {ui_caption_size},
+            rounding            = {rounding // 2},
+            text_color          = "{text}",
+            text_color_inactive = "{text_muted}",
             col = {{
-                active        = "{accent}",
-                locked_active = "{accent}",
+                active          = "{accent}",
+                inactive        = "{tile}",
+                locked_active   = "{accent}",
+                locked_inactive = "{tile}",
             }},
         }},
     }},
 }})
 """
+    if dim:
+        source += f"""
+hl.layer_rule({{
+    name       = "uling-dots-popups-dim",
+    match      = {{ namespace = "{DIM_NAMESPACE}" }},
+    dim_around = true,
+}})
+"""
+    return source
+
+
+def hypr_color(value: str, opaque: bool = False) -> str:
+    r, g, b, a = parse_color(value)
+    if opaque:
+        a = 1.0
+    if a >= 1.0:
+        return f"rgb({r:02x}{g:02x}{b:02x})"
+    return f"rgba({r:02x}{g:02x}{b:02x}{max(0, min(255, round(a * 255))):02x})"
+
+
+def accent_collides(tokens: dict, theme: object) -> bool:
+    preset = tokens.get("accentPreset")
+    if not isinstance(preset, dict):
+        return False
+    if preset.get("warnCollide") or preset.get("errCollide"):
+        return True
+    if preset.get("name") == "Custom":
+        hue = theme.hue_of(preset)
+        warning = theme.hue_of({"accent": tokens["color"]["warning"]})
+        error = theme.hue_of({"accent": tokens["color"]["error"]})
+        return min(theme.hue_distance(hue, warning), theme.hue_distance(hue, error)) <= 20
+    return False
+
+
+def readable_ink(value: str, theme: object) -> str:
+    return "#FFFFFF" if theme.contrast(theme.rgb(value), [255, 255, 255]) >= 4.5 else "#000000"
+
+
+def generate_bars_lua(tokens: dict, windows: dict, theme: object) -> str:
+    """The hypr-theme.lua table read by hypr/bars.lua; literals only."""
+    color = tokens["color"]
+    style = windows["buttonStyle"]
+    max_colour = color["text"] if accent_collides(tokens, theme) else color["accent"]
+    if style == "mono":
+        colours, icons, sizes, fgs = [color["textMuted"]] * 3, ["", "", ""], [12, 12, 12], [color["text"]] * 3
+    elif style == "glyphs":
+        colours = [color["error"], max_colour, color["warning"]]
+        icons = ["×", "+", "−"]  # close, maximize, minimize (add order follows the aligned side)
+        sizes = [GLYPH_BUTTON_SIZE] * 3
+        fgs = [readable_ink(value, theme) for value in colours]
+    else:
+        colours = [color["error"], max_colour, color["warning"]]
+        icons, sizes, fgs = ["", "", ""], [12, 12, 12], [color["text"]] * 3
+    def lua(value: object) -> str:
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, (int, float)):
+            return str(value)
+        return json.dumps(value, ensure_ascii=False)
+    buttons = ",\n".join(
+        f'        {{ color = {lua(hypr_color(colour))}, fg = {lua(hypr_color(fg))}, icon = {lua(icon)}, size = {size} }}'
+        for colour, fg, icon, size in zip(colours, fgs, icons, sizes))
+    glass = ""
+    if "glass" in tokens:
+        lens = tokens["glass"]["lens"]
+        lens_values = ",\n".join([f"            {key} = {lua(value)}" for key, value in lens.items() if key != "bar"]
+                                 + ["            bar = { " + ", ".join(f"{key} = {lua(value)}" for key, value in lens["bar"].items()) + " }"]
+                                 # What the glass keeps readable, and the colour it uses for that.
+                                 + [f"            {key} = 0x{hypr_color(color[name], opaque=True)[4:-1]}ff"
+                                    for key, name in (("text_color", "textMuted"), ("adaptive_color", "surface"))])
+        glass = f"""    glass = {{
+        mode = {lua(tokens["glass"]["mode"])},
+        lens = {{
+{lens_values}
+        }},
+    }},
+"""
+    return f"""return {{
+    enabled = {lua(windows["titleBars"])},
+    height = {int(windows["barHeight"])},
+    titleAlign = {lua(windows["titleAlign"])},
+    buttonSide = {lua(windows["buttonSide"])},
+    buttonStyle = {lua(style)},
+    font = {lua(tokens["font"]["ui"]["family"])},
+    sizes = {{
+        barText = 10,
+        padding = 12,
+        buttonPadding = 10,
+    }},
+    colors = {{
+        bar = {lua(hypr_color(color["surface"], opaque=True))},
+        title = {lua(hypr_color(color["textSecondary"]))},
+        inactiveButton = {lua(hypr_color(color["textMuted"]))},
+    }},
+    buttons = {{
+{buttons}
+    }},
+{glass}}}
+"""
+
+
+def lock_rgba(value: str, theme: object) -> str:
+    r, g, b = (theme.byte(v) for v in theme.rgb(value))
+    a = theme.alpha(value)
+    return f"rgba({r}, {g}, {b}, {'1.0' if a == 1 else f'{a:g}'})"
+
+
+def generate_lock_conf(tokens: dict, theme: object) -> str:
+    """hyprlock variables. The lock stays dark with light text; only accent, fonts and numerals follow."""
+    dark_tokens = theme.resolve({})
+    dark = dark_tokens["color"]
+    accent = tokens["color"]["accent"]
+    if not isinstance(accent, str) or not HEX_RE.match(accent):
+        raise ValueError(f"Accent colours must be #RRGGBB, got {accent!r}")
+    if theme.contrast(theme.rgb(accent), [0, 0, 0]) < 4.5:
+        accent = theme.readable(accent, [[0, 0, 0]], True)
+    markup = lambda value: "##" + theme.to_hex(theme.rgb(value))[1:]
+    return "\n".join([
+        f"$accent = {lock_rgba(accent, theme)}",
+        f"$error = {lock_rgba(dark['error'], theme)}",
+        f"$warning = {lock_rgba(dark['warning'], theme)}",
+        f"$text = {lock_rgba(dark['text'], theme)}",
+        f"$textSecondary = {lock_rgba(dark['textSecondary'], theme)}",
+        f"$textMuted = {lock_rgba(dark['textMuted'], theme)}",
+        f"$hairline = {lock_rgba(dark_tokens['hairline']['focus'], theme)}",
+        "$well = rgba(0, 0, 0, 1.0)",
+        f"$textMutedMarkup = {markup(dark['textMuted'])}",
+        f"$textSecondaryMarkup = {markup(dark['textSecondary'])}",
+        f"$errorMarkup = {markup(dark['error'])}",
+        f"$fontUi = {tokens['font']['ui']['family']}",
+        f"$fontMono = {tokens['font']['mono']['family']}",
+        f"$numeralFont = {tokens['font']['numeral']['family']}",
+        "$wallpaperBrightness = 0.45",
+    ]) + "\n"
 
 
 def write_atomically(path: Path, text: str) -> None:
@@ -377,28 +605,36 @@ def write_atomically(path: Path, text: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--accent-preset", default=os.environ.get("ULING_DOTS_ACCENT_PRESET"))
-    parser.add_argument("--accent", default=os.environ.get("ULING_DOTS_ACCENT"))
-    parser.add_argument("--on-accent", default=os.environ.get("ULING_DOTS_ON_ACCENT"))
+    parser.add_argument("--tokens", metavar="FILE|-",
+                        help="resolved tokens as JSON ('-' reads stdin); default: the built-in theme")
     parser.add_argument("-o", "--output", type=Path, help="write here instead of hypr/look.lua")
     parser.add_argument("--stdout", action="store_true", help="print instead of writing a file")
     parser.add_argument("--override-only", action="store_true",
-                        help="emit only the accent-coloured options (to load after look.lua)")
+                        help="emit the theme and window options to load after look.lua")
+    parser.add_argument("--bars", action="store_true", help="emit hypr-theme.lua for hypr/bars.lua")
+    parser.add_argument("--lock", action="store_true", help="emit hyprlock-theme.conf variables")
     args = parser.parse_args(argv)
 
-    tokens = json.loads(TOKENS_PATH.read_text(encoding="utf-8"))
-    resolve_accent(tokens, args.accent_preset, args.accent, args.on_accent)
-    lua_source = generate_accent_override_lua(tokens) if args.override_only else generate_lua(tokens)
+    if args.bars and args.lock:
+        raise ValueError("--bars and --lock cannot be combined")
+    if (args.bars or args.lock) and args.override_only:
+        raise ValueError("--override-only cannot be combined with --bars or --lock")
+    tokens, theme = load_input(args.tokens)
     if args.override_only:
-        if args.output and args.output.resolve() == OUT_PATH.resolve():
-            raise ValueError("--override-only cannot overwrite hypr/look.lua")
-        if args.stdout or args.output is None:
-            sys.stdout.write(lua_source)
-            return
-    if args.stdout:
+        lua_source = generate_override_lua(tokens, window_options(tokens), dim_of(tokens))
+    elif args.bars:
+        lua_source = generate_bars_lua(tokens, window_options(tokens), theme)
+    elif args.lock:
+        lua_source = generate_lock_conf(tokens, theme)
+    else:
+        lua_source = generate_lua(tokens)
+    partial = args.override_only or args.bars or args.lock
+    if args.stdout or partial and args.output is None:
         sys.stdout.write(lua_source)
         return
     out = args.output or OUT_PATH
+    if out.resolve() == OUT_PATH.resolve() and partial:
+        raise ValueError("only the full look can overwrite hypr/look.lua")
     write_atomically(out, lua_source)
     print(f"Wrote {out}")
 

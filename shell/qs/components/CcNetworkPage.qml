@@ -246,25 +246,15 @@ ColumnLayout {
                     }
                 }
 
-                DotGrid {
-                    readonly property real maxVal: Math.max(1024, ...NetworkService.downHistory)
+                HistoryGraph {
                     Layout.alignment: Qt.AlignLeft
                     cols: 40
                     rows: 5
                     pitch: Theme.dots.specs?.bar?.pitch ?? 4
                     dotSize: Theme.dots.specs?.bar?.size ?? 2
-                    round: false
+                    values: NetworkService.downHistory
+                    maxValue: Math.max(1024, ...NetworkService.downHistory)
                     revision: NetworkService.historyRevision
-                    lit: (x, y) => {
-                        const v = NetworkService.downHistory[x] ?? 0;
-                        if (v <= 0)
-                            return 0;
-                        const h = Math.max(1, Math.min(5, Math.round((v / maxVal) * 5)));
-                        const thr = 5 - h;
-                        if (y === thr)
-                            return 2;
-                        return y > thr ? 1 : 0;
-                    }
                 }
             }
 
@@ -301,25 +291,15 @@ ColumnLayout {
                     }
                 }
 
-                DotGrid {
-                    readonly property real maxVal: Math.max(1024, ...NetworkService.upHistory)
+                HistoryGraph {
                     Layout.alignment: Qt.AlignLeft
                     cols: 40
                     rows: 5
                     pitch: Theme.dots.specs?.bar?.pitch ?? 4
                     dotSize: Theme.dots.specs?.bar?.size ?? 2
-                    round: false
+                    values: NetworkService.upHistory
+                    maxValue: Math.max(1024, ...NetworkService.upHistory)
                     revision: NetworkService.historyRevision
-                    lit: (x, y) => {
-                        const v = NetworkService.upHistory[x] ?? 0;
-                        if (v <= 0)
-                            return 0;
-                        const h = Math.max(1, Math.min(5, Math.round((v / maxVal) * 5)));
-                        const thr = 5 - h;
-                        if (y === thr)
-                            return 2;
-                        return y > thr ? 1 : 0;
-                    }
                 }
             }
         }
@@ -440,7 +420,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: root.activeNetworkError
                 textFormat: Text.PlainText
-                color: Theme.color.error
+                color: Theme.color.errorText
                 font.family: Theme.font.ui
                 font.pixelSize: Theme.fontSizes.ui.caption ?? 11
                 wrapMode: Text.WordWrap
@@ -531,23 +511,10 @@ ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 10
 
-                        // 7x4 dot signal glyph
-                        DotGrid {
-                            cols: 7
-                            rows: 4
-                            pitch: Theme.dots.specs?.status?.pitch ?? 3
-                            dotSize: Theme.dots.specs?.status?.size ?? 2
-                            round: false
-                            revision: wifiRow.bars + (wifiRow.isConnected ? 10 : 0)
-                            lit: (x, y) => {
-                                if (x % 2 === 1)
-                                    return 0;
-                                const barIdx = Math.floor(x / 2) + 1;
-                                const thr = 4 - barIdx;
-                                if (y < thr || barIdx > wifiRow.bars)
-                                    return 0;
-                                return wifiRow.isConnected ? 1 : 2;
-                            }
+                        // 4-bar signal glyph
+                        WifiSignal {
+                            bars: wifiRow.bars
+                            connected: wifiRow.isConnected
                         }
 
                         Text {
@@ -685,7 +652,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             text: root.passwordError
                             textFormat: Text.PlainText
-                            color: Theme.color.error
+                            color: Theme.color.errorText
                             font.family: Theme.font.ui
                             font.pixelSize: Theme.fontSizes.ui.caption ?? 11
                             elide: Text.ElideRight

@@ -618,7 +618,7 @@ PanelWindow {
         Rectangle {
             id: contentRoot
             anchors.fill: parent
-            color: Theme.c(Theme.elevation.modalScrim?.color ?? "rgba(0,0,0,0.36)")
+            color: Theme.c(Theme.elevation.modalScrim?.color)
 
             readonly property real gridWidth: root.gridCols * root.cellWidth - root.tileGap
             readonly property real gridHeight: root.visibleRows * root.cellHeight - root.tileGap
@@ -656,7 +656,7 @@ PanelWindow {
                 width: contentRoot.cardWidth
                 height: contentRoot.cardHeight
                 radius: Theme.radius.outer ?? 20
-                color: Theme.color.surface
+                color: Theme.color.panel
                 border.width: Theme.hairlineWidth
                 border.color: Theme.color.hairline
 

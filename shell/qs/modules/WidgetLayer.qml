@@ -236,7 +236,7 @@ PanelWindow {
         id: editScrim
         anchors.fill: parent
         visible: root.editing
-        color: Theme.c(Theme.elevation.modalScrim?.color ?? "rgba(0,0,0,0.36)")
+        color: Theme.c(Theme.elevation.modalScrim?.color)
 
         MouseArea {
             anchors.fill: parent
@@ -427,7 +427,7 @@ PanelWindow {
             Text {
                 text: root._barNote.length > 0 ? root._barNote : "Editing widgets"
                 textFormat: Text.PlainText
-                color: root._barNote.length > 0 ? Theme.color.error : Theme.color.text
+                color: root._barNote.length > 0 ? Theme.color.errorText : Theme.color.text
                 font.family: Theme.font.ui
                 font.pixelSize: Theme.fontSizes.ui.menu ?? 12
                 font.weight: Font.Medium

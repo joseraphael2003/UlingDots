@@ -27,6 +27,16 @@ Rectangle {
         sourceSize.height: root.implicitHeight * 2
     }
 
+    // Drawn over the picture so its edge stays visible on a light surface.
+    Rectangle {
+        anchors.fill: parent
+        visible: Theme.mode === "light"
+        radius: root.radius
+        color: "transparent"
+        border.width: Theme.hairlineWidth
+        border.color: Theme.color.hairline
+    }
+
     Icon {
         anchors.centerIn: parent
         visible: image.status !== Image.Ready

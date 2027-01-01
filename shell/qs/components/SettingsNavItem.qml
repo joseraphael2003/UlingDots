@@ -24,7 +24,9 @@ T.Button {
 
     background: Rectangle {
         radius: Theme.radius.control ?? 8
-        color: root.selected ? Theme.color.hover : (root.down ? Theme.color.hover : (root.hovered ? Theme.color.tile : "transparent"))
+        color: root.selected
+            ? (root.metrics.navSelectedFill ? Theme.c(root.metrics.navSelectedFill) : Theme.color.hover)
+            : (root.down ? Theme.color.hover : (root.hovered ? Theme.color.tile : "transparent"))
         border.width: root.activeFocus && (root.focusReason === Qt.TabFocusReason || root.focusReason === Qt.BacktabFocusReason) ? Theme.hairlineWidth : 0
         border.color: Theme.color.accent
     }

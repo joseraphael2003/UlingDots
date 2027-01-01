@@ -235,7 +235,7 @@ ColumnLayout {
                 Layout.preferredWidth: root.choiceWidth
                 enabled: Settings.ready && !SettingsSystem.confirming && root._terminalCandidates().length > 0
                 model: root._terminalCandidates()
-                selectedValue: Settings.terminalApp
+                selectedValue: Settings.terminalApp || "Not set"
                 onSelected: desktopId => Settings.set("apps.terminal", desktopId)
             }
         }

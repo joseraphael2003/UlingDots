@@ -533,7 +533,7 @@ PanelWindow {
         width: root.revealHintWidth
         height: root.revealHintHeight
         radius: Theme.radius.pill ?? 999
-        color: Theme.c(Theme.component.dockRevealHintColor ?? "rgba(255,255,255,0.24)")
+        color: Theme.c(Theme.component.dockRevealHintColor)
         opacity: root.hintShown ? 1 : 0
         visible: opacity > 0.01
 
@@ -554,7 +554,7 @@ PanelWindow {
         implicitHeight: root.dockHeight
         height: root.dockHeight
         radius: Theme.radius.outer ?? 20
-        color: Theme.color.surfaceShell
+        color: Theme.color.panelShell
         border.width: Theme.hairlineWidth
         border.color: Theme.color.hairline
 
@@ -615,14 +615,12 @@ PanelWindow {
                 width: (Theme.dots.specs?.bar?.size ?? 2) + (Theme.layout.dock?.sepPadX ?? 2) * 2
                 height: row.tileSize
 
-                DotGrid {
+                StyleSeparator {
                     anchors.centerIn: parent
-                    cols: 1
                     rows: 3
                     pitch: Theme.dots.specs?.bar?.pitch ?? 4
                     dotSize: Theme.dots.specs?.bar?.size ?? 2
-                    round: false
-                    lit: (x, y) => Theme.color.hairlineFocus
+                    color: Theme.color.hairlineFocus
                 }
             }
 

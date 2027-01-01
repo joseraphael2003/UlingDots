@@ -16,10 +16,12 @@ RowLayout {
     property real step: 1
     // Optional ascending values spaced evenly along the track; drag and arrows move between them.
     property var stops: []
+    property var defaultValue: null
     property var format: v => String(v)
     // Bind to the caller's error text; a new non-empty value rejects what was committed.
     property string error: ""
     signal committed(real value)
+    signal canceled()
 
     readonly property var metrics: Theme.component.settings ?? ({})
     // Value picked by the running drag, edited by key/wheel but not committed, and
@@ -105,7 +107,9 @@ RowLayout {
 
     Accessible.role: Accessible.Slider
     Accessible.name: label
-    Accessible.description: format(shownValue)
+    Accessible.description: root.defaultValue !== null && root.defaultValue !== undefined && isFinite(Number(root.defaultValue))
+        ? format(shownValue) + " (default " + format(Number(root.defaultValue)) + ")"
+        : format(shownValue)
     Accessible.onIncreaseAction: if (enabled) _move(1)
     Accessible.onDecreaseAction: if (enabled) _move(-1)
 
@@ -173,7 +177,7 @@ RowLayout {
             border.color: Theme.color.text
         }
 
-        DotSlider {
+        ValueSlider {
             id: track
             anchors.fill: parent
             rows: root.metrics.sliderRows ?? 2
@@ -183,6 +187,7 @@ RowLayout {
             maxValue: root.maximum
             step: root.step
             stops: root.stops
+            defaultValue: root.defaultValue
             snapping: true
             wheelEnabled: root.activeFocus
             wheelMoves: false
@@ -197,6 +202,7 @@ RowLayout {
             }
             onCanceled: {
                 root._drag = null;
+                root.canceled();
                 if (root._draft !== null)
                     commitDelay.restart();
             }

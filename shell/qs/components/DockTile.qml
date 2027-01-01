@@ -66,6 +66,8 @@ Item {
 
     function resolveIconSource(entry, key) {
         const iconName = entry?.icon ?? "";
+        if (Windows.isSettingsIcon(key) || Windows.isSettingsIcon(iconName))
+            return Windows.settingsGearSource();
         if (iconName.startsWith("/"))
             return "file://" + iconName;
         if (iconName.length > 0)
@@ -123,24 +125,16 @@ Item {
         x: 0
         y: root.plateSize + root.ledTopMargin
 
-        // Transient 3-dot launch radar while waiting for first window.
-        DotGrid {
+        // Transient launch radar while waiting for first window.
+        ScanWave {
             anchors.centerIn: parent
             visible: root.launching && root.winCount === 0
             cols: root.radarDots
-            rows: 1
+            radar: true
+            phase: root.radarStep
+            dimAlpha: root.radarDimAlpha
             pitch: Theme.dots.specs?.bar?.pitch ?? 4
             dotSize: Theme.dots.specs?.bar?.size ?? 2
-            round: false
-            revision: root.radarStep
-            lit: (x, y) => {
-                if (Theme.reducedMotion) // static "launching" indicator
-                    return 1;
-                const idx = (x - root.radarStep + root.radarDots) % root.radarDots;
-                if (idx === 0)
-                    return Qt.rgba(Theme.color.text.r, Theme.color.text.g, Theme.color.text.b, root.radarDimAlpha);
-                return idx === 1 ? 1 : 2;
-            }
         }
 
         // Focused accent pill.

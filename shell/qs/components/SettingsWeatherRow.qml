@@ -10,18 +10,9 @@ SettingsRow {
     property bool bounded: false
     property real lowerBound: 0
     property real upperBound: 0
-    property bool customCommit: false
     property bool fieldEnabled: Settings.ready
     property string placeholderText: ""
     property string errorMessage: ""
-    signal submitted(string draft)
-    signal edited()
-    signal cleared()
-
-    onValueChanged: {
-        if (root.customCommit)
-            field.text = Qt.binding(() => root.value);
-    }
 
     SettingsField {
         id: field
@@ -31,27 +22,7 @@ SettingsRow {
         placeholderText: root.placeholderText
         inputMethodHints: root.numeric ? Qt.ImhFormattedNumbersOnly : Qt.ImhNone
 
-        onTextEdited: {
-            if (root.customCommit)
-                root.edited();
-        }
-
-        Keys.onEscapePressed: event => {
-            if (root.customCommit) {
-                text = Qt.binding(() => root.value);
-                root.cleared();
-                event.accepted = true;
-            }
-        }
-
-        onAccepted: {
-            if (root.customCommit)
-                root.submitted(text.trim());
-        }
-
         onEditingFinished: {
-            if (root.customCommit)
-                return;
             const draft = text.trim();
             const numericInput = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(draft);
             const parsed = Number(draft);

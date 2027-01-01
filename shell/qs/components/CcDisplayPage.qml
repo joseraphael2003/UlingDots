@@ -128,7 +128,7 @@ ColumnLayout {
                 }
             }
 
-            DotSlider {
+            ValueSlider {
                 visible: Display.hasLaptop && Display.laptopReady
                 Layout.fillWidth: true
                 rows: Theme.component.controlCenter?.sliderRowsPrimary ?? 3
@@ -213,7 +213,7 @@ ColumnLayout {
                 }
             }
 
-            DotSlider {
+            ValueSlider {
                 visible: Display.externalReady
                 Layout.fillWidth: true
                 rows: Theme.component.controlCenter?.sliderRowsPrimary ?? 3

@@ -57,8 +57,12 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignBaseline
                     text: Power.ready ? String(Power.percentage) : "—"
                     textFormat: Text.PlainText
-                    color: !Power.ready || Power.low || Power.critical ? chargeMeter.statusColor : Theme.color.text
-                    font.family: Theme.font.display
+                    color: !Power.ready ? Theme.color.textSecondary
+                        : Power.critical ? Theme.color.errorText
+                        : Power.low ? Theme.color.warningText
+                        : Theme.color.text
+                    font.family: Theme.numeralFamily
+                    font.weight: Theme.numeralWeight(Theme.fontSizes.display.hero ?? 56)
                     font.pixelSize: Theme.fontSizes.display.hero ?? 56
                     font.letterSpacing: (Theme.fontSizes.display.hero ?? 56) * (Theme.tracking.tight ?? -0.02)
                     font.features: ({ "tnum": 1 })
@@ -310,18 +314,14 @@ ColumnLayout {
                     renderType: Text.NativeRendering
                 }
 
-                DotGrid {
-                    readonly property int percent: periphRow.modelData.percent
-                    readonly property int filledCols: percent === 0 ? 0 : percent === 100 ? cols
-                        : Math.min(cols - 1, Math.max(1, Math.floor(percent * cols / 100)))
-
+                Meter {
                     cols: Theme.component.controlCenter?.peripheralBatteryCols ?? 24
+                    rows: 1
                     pitch: Theme.dots.specs?.bar?.pitch ?? 4
                     dotSize: Theme.dots.specs?.bar?.size ?? 2
-                    round: false
-                    accentColor: Theme.color.textSecondary
-                    revision: filledCols
-                    lit: (x, y) => x >= filledCols ? 0 : x === filledCols - 1 ? 2 : 1
+                    fillColor: Theme.color.textSecondary
+                    tip: true
+                    value: Math.max(0, Math.min(1, periphRow.modelData.percent / 100))
                     Accessible.ignored: true
                 }
 

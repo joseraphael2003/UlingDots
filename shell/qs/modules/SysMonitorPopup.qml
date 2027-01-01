@@ -6,7 +6,7 @@ import Quickshell.Hyprland
 import qs.services
 import qs.components
 
-// Primary-screen SysMonitor popup anchored below the top stats island.
+// SysMonitor popup below the stat it was opened from.
 // Single-layer surface (`framedCards: false`) matching Weather/ControlCenter popups.
 PanelWindow {
     id: root
@@ -25,7 +25,7 @@ PanelWindow {
     readonly property int topShadowPad: Math.min(shadowBlur, Math.round(topOffset))
     readonly property int bottomShadowPad: shadowBlur + shadowOffsetY
     readonly property real targetX: {
-        const anchorX = ShellRegistry.islandsFor(root.screen?.name ?? "")?.statsLeftX ?? sideGap;
+        const anchorX = ShellRegistry.popupAnchorX("sysMonitorPopup", sideGap);
         const minX = sideGap;
         const maxX = Math.max(minX, screenW - sideGap - panelWidth);
         return Math.round(Math.max(minX, Math.min(maxX, anchorX)));
@@ -47,6 +47,8 @@ PanelWindow {
         SysStats.popupVisible = root.shown;
         if (shown)
             Qt.callLater(() => keyScope.forceActiveFocus());
+        else
+            ShellRegistry.forgetPopupItem("sysMonitorPopup");
     }
 
     Component.onCompleted: ShellRegistry.sysMonitorPopup = root
@@ -106,7 +108,7 @@ PanelWindow {
             width: root.panelWidth
             height: contentLoader.item ? Math.ceil(contentLoader.item.desiredHeight) : 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true

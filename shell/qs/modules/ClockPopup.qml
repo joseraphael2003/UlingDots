@@ -30,10 +30,7 @@ PanelWindow {
     readonly property real panelWidth: Math.min(tokens.width ?? 360, screenWidth - shadowBlur * 2)
     readonly property real panelMaxHeight: Math.max(1, (screen?.height ?? Infinity) - topOffset - bottomShadowPad)
     readonly property real surfaceHeight: Math.min(panelMaxHeight, tokens.surfaceHeight ?? 440)
-    readonly property real anchorX: {
-        const islands = ShellRegistry.islandsFor(screen?.name ?? "");
-        return islands?.centreEnabled ? islands.clockCenterX : screenWidth / 2;
-    }
+    readonly property real anchorX: ShellRegistry.popupAnchorX("clockPopup", screenWidth / 2)
 
     function formatOffsetHours(hours) {
         if (hours === null || hours === undefined || !isFinite(hours))
@@ -119,7 +116,7 @@ PanelWindow {
             width: root.panelWidth
             height: contentLoader.item ? Math.min(root.surfaceHeight, Math.ceil(contentLoader.item.contentHeight)) : 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true
@@ -292,7 +289,8 @@ PanelWindow {
                             text: Timers.countdown
                             textFormat: Text.PlainText
                             color: Timers.paused ? Theme.color.textSecondary : Theme.color.text
-                            font.family: Theme.font.display
+                            font.family: Theme.numeralFamily
+                            font.weight: Theme.numeralWeight(Theme.fontSizes.display.hero ?? 56)
                             font.pixelSize: Theme.fontSizes.display.hero ?? 56
                             font.features: ({ "tnum": 1 })
                             renderType: Text.NativeRendering
@@ -409,17 +407,13 @@ PanelWindow {
                                 Layout.fillWidth: true
                                 implicitHeight: barDot
 
-                                DotGrid {
-                                    anchors.centerIn: parent
+                                Meter {
+                                    anchors.fill: parent
                                     pitch: progressWrap.barPitch
                                     dotSize: progressWrap.barDot
                                     rows: 1
-                                    cols: Math.max(1, Math.floor((progressWrap.width - progressWrap.barDot) / progressWrap.barPitch) + 1)
-                                    revision: Timers.remainingSeconds
-                                    lit: (x, y) => {
-                                        const filled = Math.round(Timers.progress * cols);
-                                        return x < filled ? (x === filled - 1 ? 2 : 1) : 0;
-                                    }
+                                    tip: true
+                                    value: Math.max(0, Math.min(1, Timers.progress))
                                 }
                             }
 
@@ -607,9 +601,9 @@ PanelWindow {
                                                 text: alarmDelegate.alarm.time
                                                 textFormat: Text.PlainText
                                                 color: alarmDelegate.alarm.enabled ? Theme.color.text : Theme.color.textMuted
-                                                font.family: Theme.font.display
+                                                font.family: Theme.numeralFamily
                                                 font.pixelSize: root.tokens.alarmTimeSize ?? 22
-                                                font.bold: true
+                                                font.weight: Theme.numeralWeight(root.tokens.alarmTimeSize ?? 22)
                                                 font.features: ({ "tnum": 1 })
                                                 renderType: Text.NativeRendering
                                             }
@@ -896,9 +890,9 @@ PanelWindow {
                                             text: worldRow.modelData.time
                                             textFormat: Text.PlainText
                                             color: Theme.color.text
-                                            font.family: Theme.font.display
+                                            font.family: Theme.numeralFamily
                                             font.pixelSize: root.tokens.alarmTimeSize ?? 22
-                                            font.bold: true
+                                            font.weight: Theme.numeralWeight(root.tokens.alarmTimeSize ?? 22)
                                             font.features: ({ "tnum": 1 })
                                             renderType: Text.NativeRendering
                                         }

@@ -15,7 +15,7 @@ Rectangle {
     implicitHeight: Theme.layout.island?.height ?? 28
     implicitWidth: row.implicitWidth + padX * 2
     radius: Theme.radius.island ?? (height / 2)
-    color: Theme.color.surfaceShell
+    color: Theme.color.panelShell
     border.width: Theme.hairlineWidth
     border.color: Theme.color.hairline
     clip: true

@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "islandLayout.js" as IslandLayout
 
 Singleton {
     id: root
@@ -26,20 +27,17 @@ Singleton {
     readonly property int critLeftPct: _data.aiUsage?.critLeftPct ?? _usageTokens.critLeftPct ?? 5
     readonly property int maxRefreshMinutes: 60
 
-    readonly property var _widgets: ["leftIsland", "statsIsland", "aiUsageIsland", "centreIsland", "rightIsland", "dock", "mediaPill"]
+    readonly property var _widgets: ["dock", "mediaPill"]
+    // The top bar: [{ zone, screen, items }], see islandLayout.js.
+    readonly property var islands: _data.widgets?.islands ?? IslandLayout.defaults()
     // Internal panel: first output named like eDP/LVDS/DSI.
     readonly property string builtInOutput: Quickshell.screens.map(screen => screen.name)
         .find(name => /^(eDP|LVDS|DSI)/i.test(name)) ?? ""
-    readonly property var leftSideOrders: [
-        "left-stats-ai", "left-ai-stats", "stats-left-ai",
-        "stats-ai-left", "ai-left-stats", "ai-stats-left"
-    ]
-    readonly property string leftSideOrder: _data.widgets?.leftSideOrder ?? leftSideOrders[0]
     readonly property var corners: ["top-left", "top-right", "bottom-left", "bottom-right"]
     // Desktop widgets: sizes each type offers, in grid cells (columns x rows).
     readonly property var desktopWidgetSizes: ({
         clock: ["2x1", "2x2"], agenda: ["2x1", "2x2"],
-        weather: ["1x1", "2x1"], media: ["1x1", "2x1"], focus: ["1x1", "2x1"],
+        weather: ["1x1", "2x1", "2x2"], media: ["1x1", "2x1"], focus: ["1x1", "2x1"],
         usage: ["2x1"], system: ["2x2", "4x6"]
     })
     readonly property bool desktopWidgetsEnabled: _data.desktopWidgets?.enabled ?? true
@@ -48,7 +46,6 @@ Singleton {
     readonly property int calendarRefreshMinutes: _data.calendar?.refreshMinutes ?? 15
     readonly property int maxWorldZones: 8
     readonly property var worldZones: _data.clock?.worldZones ?? []
-    readonly property bool legacyCentrePlacement: _data.widgets?.centreIsland?.screen === undefined
     readonly property string preferredPrimaryScreen: _data.displays?.primaryScreen ?? ""
     readonly property var inputOverrides: _data.input?.overrides ?? ({})
     readonly property var monitorOverrides: _data.displays?.overrides ?? ({})
@@ -70,8 +67,35 @@ Singleton {
     readonly property string saveError: _saveError || _validationError
     // Shortcut rebinds: default key string -> new key string ("" = unbound).
     readonly property var shortcutOverrides: _data.shortcuts?.overrides ?? ({})
-    readonly property string accentPreset: _data.appearance?.accent ?? "blue"
-    readonly property var _accentIds: Theme.t.color?.accentPresets?.map(p => p.id) ?? ["blue", "cyan", "white", "rose"]
+    // Look: { appearance, windows, contrast }. SettingsSystem saves it once the helper has applied
+    // it outside the shell; `lookDraft` shows a change here at once while that is still running.
+    readonly property var savedLook: ({ appearance: _savedAppearance, windows: _data.windows ?? {}, contrast: _data.accessibility?.contrast ?? false })
+    property var lookDraft: null
+    readonly property var look: lookDraft ?? savedLook
+    readonly property var appearance: Object.assign({}, _lookDefaults.appearance, look.appearance)
+    readonly property var windows: Object.assign({}, _lookDefaults.windows, look.windows)
+    readonly property bool contrast: look.contrast
+    readonly property var _lookDefaults: ({
+        appearance: { scheme: "dark", accents: {}, surface: "default", dim: false, style: "dots", typography: "uling", fonts: {}, symbols: "standard", theme: "" },
+        windows: { titleBars: true, barHeight: 30, titleAlign: "center", buttonSide: "right", buttonStyle: "dots", rounding: 12, border: 1, accentBorder: false, gaps: "standard" }
+    })
+    // v0.1 had one accent for one scheme. It is read as the accent of Dark, and SettingsSystem
+    // moves it once the theme outside the shell has been applied from the new place.
+    // The font sets of v0.1 and v0.2 previews are gone and read as the default, in the same way.
+    readonly property bool legacyLook: _data.appearance?.accent !== undefined || _oldTypographies.includes(_data.appearance?.typography)
+    readonly property var _oldTypographies: ["swiss", "industrial", "editorial"]
+    readonly property var _savedAppearance: {
+        const own = Object.assign({}, _data.appearance);
+        if (own.accent !== undefined)
+            own.accents = Object.assign({ dark: own.accent }, own.accents);
+        delete own.accent;
+        if (_oldTypographies.includes(own.typography))
+            own.typography = "uling";
+        return own;
+    }
+    readonly property bool workspacesEnabled: _data.workspaces?.enabled ?? true
+    readonly property var workspaceRules: _data.workspaces?.rules ?? []
+    readonly property int maxWorkspaceRules: 64
     // Safety binds that can never be changed (canonical form): Meta tap, leave session,
     // fallback terminal, Settings itself. Mirrors LOCKED_CANONICAL in scripts/settings-shortcuts.py.
     readonly property var lockedShortcuts: ["super_l", "super_r", "super + shift + escape", "super + shift + return", "super + comma"]
@@ -96,16 +120,21 @@ Singleton {
     }
 
     function widgetScreen(name: string): string {
-        return _data.widgets?.[name]?.screen ?? (name === "centreIsland" ? "both" : "primary");
+        return _data.widgets?.[name]?.screen ?? "primary";
     }
 
-    function widgetOnScreen(widget, screenName, primary) {
-        if (!screenName)
-            return false;
-        const placement = widgetScreen(widget);
-        if (placement === "both")
-            return true;
-        return screenName === (placement === "primary" ? primary : placement);
+    function itemShown(item: string): bool {
+        return IslandLayout.shown(islands, item);
+    }
+
+    function setIslands(list) {
+        return set("widgets.islands", list);
+    }
+
+    // Shows a bar item again next to the ones it belongs to, or hides it.
+    function setItemShown(item, shown) {
+        const result = shown ? IslandLayout.show(islands, item) : IslandLayout.move(islands, { item: item });
+        return !result.error && setIslands(result.islands);
     }
 
     function calendarSourceShown(name: string, legacyId: string): bool {
@@ -198,7 +227,6 @@ Singleton {
     function _validOverrides(group, value) {
         if (!_object(value))
             return false;
-        const targets = new Set();
         for (const key of Object.keys(value)) {
             const v = value[key];
             if (group === "input") {
@@ -245,12 +273,9 @@ Singleton {
                 if (!format.test(key) || lockedShortcuts.includes(canonicalKey(key)) || typeof v !== "string"
                         || (v !== "" && !format.test(v)))
                     return false;
-                if (v) {
-                    const target = canonicalKey(v);
-                    if (!target || targets.has(target) || lockedShortcuts.includes(target))
-                        return false;
-                    targets.add(target);
-                }
+                // Two shortcuts on one key are the helper's business: it knows which are asleep.
+                if (v && (!canonicalKey(v) || lockedShortcuts.includes(canonicalKey(v))))
+                    return false;
             } else if (group === "displays") {
                 if (!/^[A-Za-z0-9._-]+$/.test(key) || !_object(v)
                         || Object.keys(v).some(k => k === "scale" ? ![1, 1.25, 1.5, 2].includes(v[k])
@@ -291,6 +316,67 @@ Singleton {
         });
     }
 
+    // An id from tokens.json. When reading the file only its form counts: tokens.json may not have
+    // loaded yet, and Theme shows the default for an id that no longer exists.
+    property bool _reading: false
+    function _known(catalogue, id) {
+        return typeof id === "string" && /^[a-z0-9-]{1,40}$/.test(id) && (_reading || Object.keys(catalogue).includes(id));
+    }
+
+    // QML has no \p{L}: it would match nothing.
+    function _validFont(family) {
+        return typeof family === "string" && /^[0-9A-Za-z\u00aa-\uffff ._+&'()-]{1,80}$/.test(family);
+    }
+
+    function _validAppearance(key, value) {
+        switch (key) {
+        case "accent": return typeof value === "string" && _reading;
+        case "scheme": return _known(Theme.schemes, value);
+        case "surface": return _known(Theme.surfaces, value);
+        case "typography": return _known(Theme.typographies, value);
+        case "fonts": return _object(value) && Object.keys(value).every(role => ["ui", "hero", "numeral", "mono"].includes(role) && _validFont(value[role]));
+        case "accents": return _object(value) && Object.keys(value).every(scheme => _known(Theme.schemes, scheme)
+            && typeof value[scheme] === "string" && (/^#[0-9A-Fa-f]{6}$/.test(value[scheme])
+                || (_reading ? _known({}, value[scheme]) : (Theme.schemes[scheme].accents ?? []).some(p => p.id === value[scheme]))));
+        case "dim": return typeof value === "boolean";
+        case "style": return ["dots", "segmented", "level"].includes(value);
+        case "symbols": return ["standard", "bold"].includes(value);
+        case "theme": return typeof value === "string" && /^[a-z0-9-]{0,40}$/.test(value);
+        }
+        return false;
+    }
+
+    function _validWindows(key, value) {
+        switch (key) {
+        case "titleBars":
+        case "accentBorder": return typeof value === "boolean";
+        case "barHeight": return _validInteger(value, 24, 38) && value % 2 === 0;
+        case "rounding": return _validInteger(value, 0, 20) && value % 2 === 0;
+        case "border": return _validInteger(value, 0, 2);
+        case "titleAlign": return ["left", "center"].includes(value);
+        case "buttonSide": return ["right", "left", "hidden"].includes(value);
+        case "buttonStyle": return ["dots", "mono", "glyphs"].includes(value);
+        case "gaps": return ["none", "tight", "standard", "spacious"].includes(value);
+        }
+        return false;
+    }
+
+    function _validWorkspaces(key, value) {
+        if (key !== "rules")
+            return key === "enabled" && typeof value === "boolean";
+        if (!Array.isArray(value) || value.length > maxWorkspaceRules)
+            return false;
+        const seen = new Set();
+        return value.every(rule => {
+            if (!_object(rule) || Object.keys(rule).sort().join() !== "app,follow,workspace" || typeof rule.app !== "string"
+                    || !/^[^\x00-\x1f\x7f]{1,128}$/.test(rule.app) || seen.has(rule.app)
+                    || !_validInteger(rule.workspace, 1, 10) || typeof rule.follow !== "boolean")
+                return false;
+            seen.add(rule.app);
+            return true;
+        });
+    }
+
     function _object(value) {
         return value !== null && typeof value === "object" && !Array.isArray(value);
     }
@@ -299,14 +385,14 @@ Singleton {
         const key = parts[1];
         if (parts[0] === "widgets") {
             if (parts.length === 2)
-                return key === "leftSideOrder" && leftSideOrders.includes(value);
+                return key === "islands" && IslandLayout.valid(value);
             if (parts.length !== 3 || !_widgets.includes(key))
                 return false;
             if (parts[2] === "enabled")
                 return typeof value === "boolean";
             if (parts[2] === "screen")
-                return key !== "mediaPill" && typeof value === "string" && value !== "laptop"
-                    && (value === "both" ? key.endsWith("Island") : /^[A-Za-z0-9._-]+$/.test(value));
+                return key !== "mediaPill" && typeof value === "string" && !["laptop", "both"].includes(value)
+                    && /^[A-Za-z0-9._-]+$/.test(value);
             return false;
         }
         if (parts.length !== 2 && !(parts[0] === "input" && parts[1] === "overrides" && parts.length === 3))
@@ -333,7 +419,7 @@ Singleton {
             && value.every(id => typeof id === "string" && /^[A-Za-z0-9._-]+$/.test(id));
         if (parts[0] === "time") return ["use12Hour", "showSeconds"].includes(key) && typeof value === "boolean";
         if (parts[0] === "accessibility") return key === "textScale" ? [1, 1.1, 1.25].includes(value)
-            : key === "reducedMotion" ? typeof value === "boolean" : key === "cursorSize" && [24, 32, 48].includes(value);
+            : key === "reducedMotion" || key === "contrast" ? typeof value === "boolean" : key === "cursorSize" && [24, 32, 48].includes(value);
         if (parts[0] === "input" && key === "overrides" && parts.length === 3)
             return _validOverrides("input", { [parts[2]]: value });
         if (parts[0] === "calendar")
@@ -342,7 +428,11 @@ Singleton {
         if (parts[0] === "clock")
             return key === "worldZones" && _validWorldZones(value);
         if (parts[0] === "appearance")
-            return key === "accent" && typeof value === "string" && _accentIds.includes(value);
+            return _validAppearance(key, value);
+        if (parts[0] === "windows")
+            return _validWindows(key, value);
+        if (parts[0] === "workspaces")
+            return _validWorkspaces(key, value);
         if (parts[0] === "displays" && key === "primaryScreen")
             return typeof value === "string" && (value === "" || /^[A-Za-z0-9._-]+$/.test(value));
         if (key === "overrides" && ["input", "displays", "idle", "shortcuts"].includes(parts[0]))
@@ -364,24 +454,22 @@ Singleton {
     function _validDocument(doc) {
         if (!_object(doc) || doc.version !== 1)
             return false;
-        for (const group of ["widgets", "desktopWidgets", "weather", "aiUsage", "calendar", "clock", "input", "displays", "idle", "shortcuts", "appearance", "notifications", "quiet", "power", "apps", "launcher", "time", "accessibility"]) {
+        for (const group of ["widgets", "desktopWidgets", "weather", "aiUsage", "calendar", "clock", "input", "displays", "idle", "shortcuts", "appearance", "windows", "workspaces", "notifications", "quiet", "power", "apps", "launcher", "time", "accessibility"]) {
             const section = doc[group];
             if (section === undefined)
                 continue;
             if (!_object(section))
                 return false;
-            if (group === "widgets" && section.leftSideOrder !== undefined
-                    && !_validValue([group, "leftSideOrder"], section.leftSideOrder))
-                return false;
             const keys = group === "widgets" ? _widgets : group === "desktopWidgets" ? ["enabled", "layouts"] : group === "weather" ? _weatherFields
                 : group === "aiUsage" ? _usageFields : group === "calendar" ? ["refreshMinutes", "hiddenSources"]
                 : group === "clock" ? ["worldZones"]
-                : group === "displays" ? ["primaryScreen", "overrides"] : group === "appearance" ? ["accent"]
+                : group === "displays" ? ["primaryScreen", "overrides"] : group === "appearance" ? ["accent"].concat(Object.keys(_lookDefaults.appearance))
+                : group === "windows" ? Object.keys(_lookDefaults.windows) : group === "workspaces" ? ["enabled", "rules"]
                 : group === "notifications" ? ["apps"] : group === "quiet" ? ["schedule", "allowCritical"]
                 : group === "power" ? ["lidAc", "lidBattery", "profileAc", "profileBattery"]
                 : group === "apps" ? ["terminal"] : group === "launcher" ? ["hidden"]
                 : group === "time" ? ["use12Hour", "showSeconds"]
-                : group === "accessibility" ? ["textScale", "reducedMotion", "cursorSize"] : ["overrides"];
+                : group === "accessibility" ? ["textScale", "reducedMotion", "cursorSize", "contrast"] : ["overrides"];
             for (const key of keys) {
                 const value = section[key];
                 if (value === undefined)
@@ -420,6 +508,31 @@ Singleton {
         return true;
     }
 
+    // The whole look at once: a scheme and its accent belong together.
+    function setLook(next) {
+        if (!_ready || _loadError)
+            return false;
+        for (const group of ["appearance", "windows"]) {
+            if (Object.keys(next[group]).some(key => !_validValue([group, key], next[group][key]))) {
+                _validationError = "That settings value was rejected.";
+                return false;
+            }
+        }
+        _validationError = "";
+        const doc = Object.assign({}, _data, { appearance: next.appearance, windows: next.windows });
+        if (next.contrast !== (_data.accessibility?.contrast ?? false))
+            doc.accessibility = Object.assign({}, _data.accessibility, { contrast: next.contrast });
+        for (const group of ["appearance", "windows"]) {
+            if (!Object.keys(doc[group]).length)
+                delete doc[group];
+        }
+        if (JSON.stringify(doc) === JSON.stringify(_data))
+            return true;
+        _data = doc;
+        _save();
+        return true;
+    }
+
     // City lookup sets the whole location at once so the forecast never sees half of it.
     function setWeather(city, lat, lon, regionLabel) {
         if (!_ready || _loadError)
@@ -446,6 +559,7 @@ Singleton {
         // The default terminal is a default-apps choice, like the xdg ones, so reset keeps it.
         const terminal = _data.apps?.terminal;
         const fresh = terminal ? { version: 1, apps: { terminal: terminal } } : { version: 1 };
+        lookDraft = null;
         _data = fresh;
         _save();
     }
@@ -482,7 +596,8 @@ Singleton {
         if (!_object(widgets))
             return false;
         let changed = false;
-        for (const key of _widgets) {
+        // The fixed islands of older versions too: IslandLayout.migrate reads them next.
+        for (const key of _widgets.concat(["leftIsland", "statsIsland", "aiUsageIsland", "centreIsland", "rightIsland"])) {
             const widget = widgets[key];
             if (!_object(widget) || widget.screen === undefined)
                 continue;
@@ -542,8 +657,23 @@ Singleton {
         try {
             const parsed = JSON.parse(text);
             const screensMigrated = _migrateWidgetScreens(parsed?.widgets);
-            const widgetsMigrated = _seedDesktopWidgets(parsed) || screensMigrated;
-            if (!_validDocument(parsed))
+            const seeded = _seedDesktopWidgets(parsed);
+            const widgetsMigrated = IslandLayout.migrate(parsed) || seeded || screensMigrated;
+            // A bar that cannot be read is no reason to refuse the other settings.
+            if (parsed?.widgets?.islands !== undefined && !IslandLayout.valid(parsed.widgets.islands)) {
+                console.warn("Settings: invalid widgets.islands; using the default top bar");
+                delete parsed.widgets.islands;
+            }
+            // Nor is an own font: the set's font takes its place.
+            const fonts = parsed?.appearance?.fonts;
+            if (fonts !== undefined && !_validAppearance("fonts", fonts)) {
+                parsed.appearance.fonts = _object(fonts) ? ["ui", "hero", "numeral", "mono"].filter(role => _validFont(fonts[role]))
+                    .reduce((kept, role) => Object.assign(kept, { [role]: fonts[role] }), {}) : {};
+            }
+            _reading = true;
+            const valid = _validDocument(parsed);
+            _reading = false;
+            if (!valid)
                 throw new Error("invalid settings");
             _data = parsed;
             _loadError = "";
@@ -552,7 +682,9 @@ Singleton {
             if (widgetsMigrated)
                 _save();
             return;
-        } catch (e) {}
+        } catch (e) {
+            _reading = false;
+        }
         _loadError = "Invalid settings.json. Repair the file or reset settings to continue.";
         console.warn("Settings: invalid settings.json; keeping the last good settings");
     }
@@ -565,11 +697,11 @@ Singleton {
         onExited: () => store.path = root.path
     }
 
-    // Theme must not import Settings (Settings reads Theme), so Theme exposes the preset id and we feed it.
+    // Theme must not import Settings (Settings reads Theme), so we feed it the choices.
     Binding {
         target: Theme
-        property: "accentPresetId"
-        value: root.accentPreset
+        property: "choices"
+        value: Object.assign({ contrast: root.contrast }, root.appearance)
     }
     Binding { target: Theme; property: "textScale"; value: root.textScale }
     Binding { target: Theme; property: "reducedMotion"; value: root.reducedMotion }

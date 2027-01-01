@@ -195,7 +195,7 @@ PanelWindow {
             width: Theme.component.dockMenu?.width ?? 236
             height: Math.min(root.maxMenuHeight, menuCol.implicitHeight + root.menuPad * 2)
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
 

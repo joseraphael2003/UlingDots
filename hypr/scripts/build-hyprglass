@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Build HyprGlass for the installed Hyprland without replacing an older working plugin.
+set -euo pipefail
+
+src="$HOME/.cache/uling-dots/hyprglass/src"
+log="$HOME/.cache/uling-dots/hyprglass/build.log"
+mkdir -p "$(dirname "$log")"
+exec 3>&1 4>&2 >"$log" 2>&1
+
+out="$HOME/.local/lib/uling-dots"
+ver=""
+stage=""
+
+fail() {
+    trap - ERR
+    [[ -z $stage ]] || rm -f "$stage"
+    printf 'hyprglass: build failed for Hyprland %s (see %s)\n' "${ver:-unknown}" "$log" >&4
+    exit 1
+}
+trap fail ERR
+
+ver=$(pkg-config --modversion hyprland)
+hl_commit=$(Hyprland --version | sed -nE 's/.*commit ([[:xdigit:]]{40}).*/\1/p')
+[[ $ver == 0.57.2 ]] && pinned=11c0dd6a3f8ce7ecfb22471a67931244b24ce367 || pinned=""
+
+if [[ ! -d $src/.git ]]; then
+    rm -rf "$src"
+    git clone -q https://github.com/Hyprnux/hyprglass.git "$src"
+fi
+git -C "$src" fetch -q --tags origin
+git -C "$src" remote set-head origin --auto
+
+if [[ -z $pinned && -n $hl_commit ]]; then
+    pinned=$(git -C "$src" show "origin/HEAD:hyprpm.toml" |
+        awk -F'"' -v wanted="$hl_commit" '$2 == wanted { print $4; exit }')
+fi
+if [[ -z $pinned ]]; then
+    newest=$(git -C "$src" tag --sort=-version:refname | sed -n '1p')
+    [[ -n $newest ]]
+    pinned=$(git -C "$src" rev-parse "${newest}^{commit}")
+fi
+
+git -C "$src" checkout -q --force "$pinned"
+git -C "$src" clean -qfdx
+make -s -j"$(nproc)" -C "$src"
+[[ -s "$src/hyprglass.so" ]]
+
+mkdir -p "$out"
+stage="$out/.hyprglass-$ver.so.$$"
+install -m755 "$src/hyprglass.so" "$stage"
+mv -f "$stage" "$out/hyprglass-$ver.so"
+stage=""
+find "$out" -name 'hyprglass-*.so' ! -name "hyprglass-$ver.so" -delete
+printf 'hyprglass built for Hyprland %s (plugin %s)\n' "$ver" "$pinned" >&3

@@ -102,7 +102,7 @@ PanelWindow {
             width: root.panelWidth
             height: contentLoader.item ? Math.ceil(contentLoader.item.desiredHeight) : 1
             radius: Theme.radius.outer ?? 20
-            color: Theme.color.surface
+            color: Theme.color.panel
             border.width: Theme.hairlineWidth
             border.color: Theme.color.hairline
             clip: true
@@ -148,8 +148,8 @@ PanelWindow {
                         text: Weather.city
                         textFormat: Text.PlainText
                         color: Theme.color.text
-                        font.family: Theme.font.ui
-                        font.pixelSize: Theme.fontSizes.ui.title ?? 15
+                        font.family: Theme.font.hero
+                        font.pixelSize: Theme.fontSizes.heading
                         lineHeight: 1.2
                         renderType: Text.NativeRendering
                     }
@@ -171,7 +171,7 @@ PanelWindow {
                 Text {
                     text: Weather.updatedLabel
                     textFormat: Text.PlainText
-                    color: Weather.stale ? Theme.color.warning : Theme.color.textSecondary
+                    color: Weather.stale ? Theme.color.warningText : Theme.color.textSecondary
                     font.family: Theme.font.mono
                     font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                     font.letterSpacing: (Theme.fontSizes.mono.caption ?? 10) * (Theme.tracking.label ?? 0.08)
@@ -265,7 +265,8 @@ PanelWindow {
                             text: Weather.hasData ? `${Weather.tempC}°` : "--°"
                             textFormat: Text.PlainText
                             color: Theme.color.text
-                            font.family: Theme.font.display
+                            font.family: Theme.numeralFamily
+                            font.weight: Theme.numeralWeight(Theme.fontSizes.display.hero ?? 56)
                             font.pixelSize: Theme.fontSizes.display.hero ?? 56
                             font.letterSpacing: (Theme.fontSizes.display.hero ?? 56) * (Theme.tracking.tight ?? -0.02)
                             font.features: ({ "tnum": 1 })
@@ -300,34 +301,15 @@ PanelWindow {
                         }
                     }
 
-                    Rectangle {
-                        width: root.circleSize
-                        height: root.circleSize
-                        radius: root.circleSize / 2
-                        color: Theme.color.well
-                        border.width: Theme.hairlineWidth
-                        border.color: Theme.color.divider
-
-                        DotGrid {
-                            anchors.centerIn: parent
-                            cols: Theme.dots.grids?.tile ?? 13
-                            rows: Theme.dots.grids?.tile ?? 13
-                            pitch: Theme.dots.specs?.osd?.pitch ?? 5
-                            dotSize: Theme.dots.specs?.osd?.size ?? 3
-                            circleMask: true
-                            round: true
-                            revision: Weather.fetchedAtMs > 0 ? Math.round(Weather.fetchedAtMs / 1000) % 100000 : 1
-                            lit: (x, y) => {
-                                const ch = Weather.activeGlyphPattern[y]?.[x] ?? ".";
-                                if (ch === "@")
-                                    return 1;
-                                if (ch === "#")
-                                    return 2;
-                                if (ch === "+")
-                                    return Theme.color.textSecondary;
-                                return 0;
-                            }
-                        }
+                    WeatherGlyph {
+                        size: root.circleSize
+                        iconName: Weather.iconName
+                        pattern: Weather.activeGlyphPattern
+                        cols: Theme.dots.grids?.tile ?? 13
+                        rows: Theme.dots.grids?.tile ?? 13
+                        pitch: Theme.dots.specs?.osd?.pitch ?? 5
+                        dotSize: Theme.dots.specs?.osd?.size ?? 3
+                        revision: Weather.fetchedAtMs > 0 ? Math.round(Weather.fetchedAtMs / 1000) % 100000 : 1
                     }
                 }
 
@@ -420,25 +402,18 @@ PanelWindow {
                     }
                 }
 
-                DotGrid {
-                    Layout.alignment: Qt.AlignHCenter
+                HistoryGraph {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
                     Layout.topMargin: 2
                     Layout.bottomMargin: 2
-                    cols: root.sparkCols
+                    cols: Math.min(root.sparkCols, Math.max(12, Math.floor((width - dotSize) / pitch) + 1))
                     rows: root.sparkRows
                     pitch: Theme.dots.specs?.bar?.pitch ?? 4
                     dotSize: Theme.dots.specs?.bar?.size ?? 2
-                    round: false
+                    precomputed: true
+                    values: Weather.sparkValues
                     revision: Weather.sparkValues.length + Math.round(Weather.fetchedAtMs / 1000) % 10000
-                    lit: (x, y) => {
-                        const h = Weather.sparkValues[x] ?? 0;
-                        if (h <= 0)
-                            return 0;
-                        const thr = root.sparkRows - h;
-                        if (y === thr)
-                            return 2;
-                        return y > thr ? 1 : 0;
-                    }
                 }
 
                 RowLayout {
@@ -542,7 +517,8 @@ PanelWindow {
                         spacing: 8
 
                         Text {
-                            Layout.preferredWidth: 44
+                            Layout.preferredWidth: Math.round(44 * Math.max(1, Theme.textScale))
+                            elide: Text.ElideRight
                             text: dayRow.modelData.day
                             textFormat: Text.PlainText
                             color: dayRow.index === 0 ? Theme.color.text : Theme.color.textMuted
@@ -560,7 +536,7 @@ PanelWindow {
                         }
 
                         Text {
-                            Layout.preferredWidth: 28
+                            Layout.preferredWidth: Math.round(28 * Math.max(1, Theme.textScale))
                             horizontalAlignment: Text.AlignRight
                             text: `${dayRow.modelData.low}°`
                             textFormat: Text.PlainText
@@ -574,29 +550,27 @@ PanelWindow {
 
                         Item {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0
                             implicitHeight: rangeDots.implicitHeight
 
-                            DotGrid {
+                            Meter {
                                 id: rangeDots
                                 anchors.centerIn: parent
-                                cols: root.rangeCols
+                                width: parent.width
+                                cols: Math.min(root.rangeCols, Math.max(8, Math.floor((width - dotSize) / pitch) + 1))
                                 rows: 1
                                 pitch: Theme.dots.specs?.bar?.pitch ?? 4
                                 dotSize: Theme.dots.specs?.bar?.size ?? 2
-                                round: false
+                                range: true
+                                tip: true
+                                from: Math.max(0, Math.min(1, (dayRow.modelData.startPct ?? 0) / 100))
+                                to: Math.max(0, Math.min(1, (dayRow.modelData.endPct ?? 100) / 100))
                                 revision: dayRow.startCol * 100 + dayRow.endCol
-                                lit: (x, y) => {
-                                    if (x === dayRow.endCol)
-                                        return 2;
-                                    if (x >= dayRow.startCol && x < dayRow.endCol)
-                                        return 1;
-                                    return 0;
-                                }
                             }
                         }
 
                         Text {
-                            Layout.preferredWidth: 28
+                            Layout.preferredWidth: Math.round(28 * Math.max(1, Theme.textScale))
                             horizontalAlignment: Text.AlignRight
                             text: `${dayRow.modelData.high}°`
                             textFormat: Text.PlainText

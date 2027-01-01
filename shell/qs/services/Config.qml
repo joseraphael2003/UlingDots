@@ -7,14 +7,16 @@ Singleton {
     // Preferred screen for the islands and dock when connected; empty = first physical screen.
     readonly property string primaryScreen: SettingsSystem.previewPrimaryScreen || Settings.preferredPrimaryScreen
 
-    function widgetOnScreen(widget, screenName) {
-        return Settings.widgetOnScreen(widget, screenName, resolvedPrimaryScreen);
-    }
-
     function widgetScreenObject(widget) {
         const placement = Settings.widgetScreen(widget);
-        const name = placement === "primary" || placement === "both" ? resolvedPrimaryScreen : placement;
-        return widgetOnScreen(widget, name) ? Quickshell.screens.find(screen => screen.name === name) : undefined;
+        const name = placement === "primary" ? resolvedPrimaryScreen : placement;
+        return Quickshell.screens.find(screen => screen.name === name);
+    }
+
+    // The top islands of one screen, in order.
+    function islandsOn(screenName) {
+        return Settings.islands.filter(island => screenName && (island.screen === "both"
+            || screenName === (island.screen === "primary" ? resolvedPrimaryScreen : island.screen)));
     }
     // At most one primary screen, reactive to monitor hotplug. Empty while only Hyprland's
     // invisible stand-in outputs exist, so nothing that follows it lands on them.

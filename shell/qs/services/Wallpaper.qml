@@ -36,6 +36,28 @@ Singleton {
         root.set(Quickshell.env("HOME") + "/.local/share/uling-dots/shell/assets/wallpaper/uling-dots.png");
     }
 
+    // The bundled picture comes in dark and light. Switching between a dark and a light scheme
+    // swaps it wherever it is used; the user's own pictures stay.
+    readonly property string _bundledDark: "/shell/assets/wallpaper/uling-dots.png"
+    readonly property string _bundledLight: "/shell/assets/wallpaper/uling-dots-light.png"
+
+    function _bundledFor(path: string, mode: string): string {
+        const from = mode === "light" ? _bundledDark : _bundledLight;
+        return path.endsWith(from) ? path.slice(0, -from.length) + (mode === "light" ? _bundledLight : _bundledDark) : path;
+    }
+
+    function followMode(mode: string): void {
+        const next = {};
+        for (const name in root.screens)
+            next[name] = root._bundledFor(root.screens[name], mode);
+        const image = root._bundledFor(root.image, mode);
+        if (image === root.image && JSON.stringify(next) === JSON.stringify(root.screens))
+            return;
+        root.image = image;
+        root.screens = next;
+        root._save();
+    }
+
     // Back to one image on every screen: keeps the global image, or adopts the first per-screen one.
     function clearScreenOverrides(): void {
         const fallback = root.image || Object.values(root.screens).find(p => typeof p === "string" && p.length > 0) || "";
@@ -51,12 +73,74 @@ Singleton {
 
     function _save(): void {
         store.setText(JSON.stringify({ image: root.image, screens: root.screens }, null, 2));
-        link.command = root.image ? ["ln", "-sfn", "--", root.image, root.currentLink] : ["rm", "-f", "--", root.currentLink];
+        // The lock screen stays dark, so it gets the dark one of the two bundled pictures.
+        link.command = root.image ? ["ln", "-sfn", "--", root._bundledFor(root.image, "dark"), root.currentLink] : ["rm", "-f", "--", root.currentLink];
         link.running = true;
     }
 
     Process {
         id: link
+    }
+
+    // Wallpaper tint for the "wallpaper" surface style: extracts dominant colours from the
+    // primary screen's wallpaper via Quickshell's ColorQuantizer, only while active.
+    readonly property bool _tintEnabled: Settings.appearance.surface === "wallpaper"
+    readonly property string _tintPath: _tintEnabled ? root.pathFor(Config.resolvedPrimaryScreen) : ""
+    readonly property string _tintSource: _tintPath ? ("file://" + _tintPath) : ""
+
+    function _toHex2(v: real): string {
+        const s = Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).toUpperCase();
+        return s.length < 2 ? "0" + s : s;
+    }
+
+    function _saturationOf(c): real {
+        const mx = Math.max(c.r, c.g, c.b);
+        const mn = Math.min(c.r, c.g, c.b);
+        return mx <= 0 ? 0 : (mx - mn) / mx;
+    }
+
+    function _pickTint(colors): string {
+        if (!colors || colors.length === 0)
+            return "";
+        let best = null;
+        let bestSat = 0;
+        for (let i = 0; i < colors.length; ++i) {
+            const c = colors[i];
+            if (!c)
+                continue;
+            const sat = root._saturationOf(c);
+            if (sat > bestSat) {
+                bestSat = sat;
+                best = c;
+            }
+        }
+        // A grey or near-grey picture gives no tint.
+        if (!best || bestSat < 0.08)
+            return "";
+        return "#" + root._toHex2(best.r) + root._toHex2(best.g) + root._toHex2(best.b);
+    }
+
+    ColorQuantizer {
+        id: tintQuantizer
+        source: root._tintSource
+        depth: 3
+        rescaleSize: 64
+        onColorsChanged: {
+            if (root._tintEnabled)
+                Theme.wallpaperTint = root._pickTint(colors);
+        }
+    }
+
+    on_TintEnabledChanged: {
+        if (!_tintEnabled)
+            Theme.wallpaperTint = "";
+        else if (tintQuantizer.colors && tintQuantizer.colors.length > 0)
+            Theme.wallpaperTint = root._pickTint(tintQuantizer.colors);
+    }
+
+    on_TintSourceChanged: {
+        if (!_tintSource)
+            Theme.wallpaperTint = "";
     }
 
     FileView {

@@ -40,7 +40,8 @@ Item {
 
     RowLayout {
         id: row
-        anchors.centerIn: parent
+        x: root.padX - root.overhang // not centred: that would land between pixels
+        anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.layout.island?.hitGap ?? 5
     }
 

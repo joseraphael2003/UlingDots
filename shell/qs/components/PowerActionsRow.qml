@@ -111,7 +111,7 @@ Row {
                     anchors.centerIn: parent
                     text: pwrBtn.confirming ? `Click again: ${pwrBtn.modelData.label}` : pwrBtn.modelData.label
                     textFormat: Text.PlainText
-                    color: pwrBtn.confirming && pwrBtn.modelData.danger ? Theme.color.error : Theme.color.text
+                    color: pwrBtn.confirming && pwrBtn.modelData.danger ? Theme.color.errorText : Theme.color.text
                     font.family: Theme.font.mono
                     font.pixelSize: Theme.fontSizes.mono.caption ?? 10
                     lineHeight: 1.0

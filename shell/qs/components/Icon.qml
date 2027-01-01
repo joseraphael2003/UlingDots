@@ -9,7 +9,7 @@ Item {
     property string name
     property real size: Theme.iconSizes.bar ?? 18
     property real fill: Theme.t.icon?.axes?.FILL ?? 0
-    property int weight: Theme.t.icon?.axes?.wght ?? 400
+    property int weight: Theme.iconWeight
     property int grad: Theme.t.icon?.axes?.GRAD ?? 0
     property color color: Theme.color.text
 
